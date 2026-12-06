@@ -1,7 +1,7 @@
 {
   "id": "character-relation-helper",
   "name": "Character Relation Helper",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "minAppVersion": "1.4.0",
   "description": "Extract characters and relationships from a dropped novel into an editable Canvas, or declare relationships in notes with automatic Chinese and English reverse-term inference, consistency checks and age timeline reminders.",
   "author": "Grace-shanghai",
