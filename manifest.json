@@ -1,0 +1,10 @@
+{
+  "id": "character-relation-helper",
+  "name": "人物关系助手",
+  "version": "1.6.0",
+  "minAppVersion": "1.4.0",
+  "description": "拖入小说即可在本地初筛人物与关系，确认后生成可编辑的原生画布；也可手写关系声明，自动推断中文称呼的反向、检查称呼冲突并按事件推算年龄。内置 218 条关系词表，可自定义，不联网、不收集数据。",
+  "author": "Grace-shanghai",
+  "isDesktopOnly": false,
+  "authorUrl": "https://github.com/Grace-shanghai"
+}
