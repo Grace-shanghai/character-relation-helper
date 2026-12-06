@@ -171,3 +171,64 @@
   color: var(--text-muted);
   font-weight: 500;
 }
+
+/* 内嵌关系图（character-graph 代码块） */
+.character-graph .crg-wrap {
+  position: relative;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-secondary);
+  overflow: hidden;
+}
+
+.character-graph .crg-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.character-graph .crg-edge {
+  stroke: var(--text-faint);
+  stroke-width: 1;
+}
+
+.character-graph .crg-edge-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.character-graph .crg-node {
+  position: absolute;
+  box-sizing: border-box;
+  width: 84px;
+  height: 28px;
+  line-height: 26px;
+  padding: 0 6px;
+  text-align: center;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px solid var(--interactive-accent);
+  border-radius: 6px;
+  background: var(--background-primary);
+  cursor: grab;
+  user-select: none;
+}
+
+.character-graph .crg-node:hover {
+  border-color: var(--interactive-accent-hover);
+}
+
+.character-graph .crg-node.crg-drag {
+  cursor: grabbing;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.character-graph .crg-empty {
+  padding: 16px;
+  color: var(--text-muted);
+  font-size: 12px;
+}

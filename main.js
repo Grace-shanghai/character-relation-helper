@@ -293,6 +293,21 @@ const NAME_TAIL_WEAK = new Set('说道笑十在和有没不很太更最又便却
 // 「顾叔叔」「王爷爷」这种称呼后缀，不是人名。
 const NAME_TAIL_TITLES = /(叔|爷|伯|姨|舅|婶|婆|公|哥|姐|弟|妹|儿)\1$/;
 
+// 英文初筛：首字母大写的词不一定是人名，先用停用词表挡掉句首常见词与头衔。
+const EN_NAME_STOPWORDS = new Set([
+  'The', 'And', 'But', 'For', 'Not', 'You', 'His', 'Her', 'She', 'They', 'There', 'Their', 'Them',
+  'Then', 'When', 'What', 'Where', 'Which', 'While', 'With', 'This', 'That', 'These', 'Those',
+  'From', 'Into', 'After', 'Before', 'Because', 'However', 'Although', 'Chapter', 'Page', 'Book',
+  'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
+  'January', 'February', 'March', 'April', 'June', 'July', 'August', 'September', 'October', 'November', 'December',
+  'Mr', 'Mrs', 'Ms', 'Miss', 'Sir', 'Lord', 'Lady', 'Doctor', 'Professor', 'Captain', 'Mister',
+  'Yes', 'No', 'Oh', 'Well', 'Now', 'Soon', 'Later', 'Once', 'Again', 'Still', 'Even', 'Just', 'Only',
+  'Over', 'Under', 'About', 'Between', 'During', 'Without', 'Within', 'Him', 'Hers', 'Ours', 'Its',
+  'Was', 'Were', 'Had', 'Has', 'Have', 'Did', 'Does', 'Could', 'Would', 'Should', 'Will', 'Can', 'May', 'Must',
+  'Said', 'Told', 'Asked', 'Replied', 'Answered', 'Looked', 'Seemed', 'Became', 'Knew', 'Thought',
+  'Wanted', 'Came', 'Went', 'Took', 'Gave', 'Made', 'Felt', 'Left', 'Right', 'One', 'Two'
+]);
+
 
 const ACTION_META = {
   relation: '插入关系声明',
@@ -338,7 +353,8 @@ const DEFAULT_SETTINGS = {
   storyYear: 0,
   showAgeOnCanvas: false,
   timelineCanvasPath: '',
-  relationsJson: ''
+  relationsJson: '',
+  graphPositions: {}
 };
 
 function norm(s) {
@@ -415,6 +431,15 @@ function buildRolePattern(relations) {
     .sort((a, b) => b.length - a.length)
     .map(escapeRegExp);
   return roles.length ? roles.join('|') : '父亲|母亲';
+}
+
+// 中文句式只认中文称呼；英文句式单独从词表里取拉丁字母词条。
+function englishRolePattern(relations) {
+  const roles = Object.keys(relations || {})
+    .filter((r) => /^[A-Za-z][A-Za-z -]{1,24}$/.test(r) && !EN_NAME_STOPWORDS.has(r))
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp);
+  return roles.length ? roles.join('|') : 'father|mother|son|daughter|friend|boss';
 }
 
 function roleColor(role) {
@@ -533,6 +558,10 @@ class RelationHelper extends obsidian.Plugin {
         const btn = row.createEl('button', { cls: 'ca-btn', text: ACTION_META[key] });
         btn.addEventListener('click', () => this.runAction(key));
       }
+    });
+    this.registerMarkdownCodeBlockProcessor('character-graph', async (source, el, ctx) => {
+      el.addClass('character-graph');
+      await this.renderInlineGraph(el, source, ctx);
     });
     this.addCommand({
       id: 'open-view',
@@ -1164,7 +1193,7 @@ class RelationHelper extends obsidian.Plugin {
       if (!candidates.length) { skipped++; continue; }
       const reverse = candidates[0];
       const certainty = myGender ? '确定' : '待确认';
-      await this.app.fileManager.processFrontmatter(target, (fm) => {
+      await this.app.fileManager.processFrontMatter(target, (fm) => {
         if (!Array.isArray(fm.relations)) fm.relations = [];
         fm.relations.push({
           target: me.file.basename,
@@ -1200,7 +1229,7 @@ class RelationHelper extends obsidian.Plugin {
         toAdd.push(m);
       }
       if (!toAdd.length) continue;
-      await this.app.fileManager.processFrontmatter(target, (fm) => {
+      await this.app.fileManager.processFrontMatter(target, (fm) => {
         if (!Array.isArray(fm.relations)) fm.relations = [];
         for (const m of toAdd) {
           fm.relations.push({ target: m, role: '下属', reverse: '领导', certainty: '确定' });
@@ -1477,7 +1506,75 @@ class RelationHelper extends obsidian.Plugin {
       .sort((a, b) => b.count - a.count)
       .slice(0, 30);
     const reminders = this.extractAgeReminders(raw);
-    return { people, rels, reminders };
+    // 英文小说的基础初筛结果与中文结果合并；中文逻辑保持原样，不受影响。
+    const en = this.extractEnglish(raw);
+    const peopleMap = new Map();
+    for (const p of people.concat(en.people)) {
+      peopleMap.set(p.name, (peopleMap.get(p.name) || 0) + p.count);
+    }
+    const mergedPeople = Array.from(peopleMap.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 30);
+    const mergedRels = [];
+    const mergedSeen = new Set();
+    for (const r of rels.concat(en.rels)) {
+      const key = `${r.from}|${r.role}|${r.to}`;
+      if (mergedSeen.has(key)) continue;
+      mergedSeen.add(key);
+      mergedRels.push(r);
+    }
+    return { people: mergedPeople, rels: mergedRels, reminders };
+  }
+
+  // 英文小说的基础初筛：首字母大写的人名 + 三类英文关系句式。
+  // 只在文本里确实有较多拉丁字母时启用，中文小说走原逻辑、结果不受影响。
+  extractEnglish(raw) {
+    const latin = (raw.match(/[A-Za-z]/g) || []).length;
+    if (latin < 40) return { people: [], rels: [] };
+
+    const counts = new Map();
+    const nameRe = /\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)\b/g;
+    let m;
+    while ((m = nameRe.exec(raw)) !== null) {
+      const name = m[1].trim().replace(/\s+/g, ' ');
+      if (EN_NAME_STOPWORDS.has(name.split(' ')[0]) || EN_NAME_STOPWORDS.has(name)) continue;
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+
+    const rolePat = englishRolePattern(this.relations || BUILTIN_RELATIONS);
+    const enName = `[A-Z][a-z]{2,}(?:\\s+[A-Z][a-z]{2,})?`;
+    const pats = [
+      { re: new RegExp(`(${enName})(?:'s|’s)\\s+(${rolePat})\\s+is\\s+(${enName})\\b`, 'g'), from: 1, role: 2, to: 3 },
+      { re: new RegExp(`(${enName})\\s+is\\s+(${enName})(?:'s|’s)\\s+(${rolePat})\\b`, 'g'), from: 2, role: 3, to: 1 },
+      { re: new RegExp(`(${enName})\\s+is\\s+the\\s+(${rolePat})\\s+of\\s+(${enName})\\b`, 'g'), from: 3, role: 2, to: 1 }
+    ];
+    const rels = [];
+    const seen = new Set();
+    const keep = new Set();
+    for (const p of pats) {
+      let mm;
+      while ((mm = p.re.exec(raw)) !== null) {
+        const from = mm[p.from].trim();
+        const to = mm[p.to].trim();
+        const role = mm[p.role].trim();
+        if (from === to) continue;
+        if (EN_NAME_STOPWORDS.has(from.split(' ')[0]) || EN_NAME_STOPWORDS.has(to.split(' ')[0])) continue;
+        if (!counts.has(from)) counts.set(from, 1);
+        if (!counts.has(to)) counts.set(to, 1);
+        keep.add(from); keep.add(to);
+        const key = `${from}|${role}|${to}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        rels.push({ from, role, to, evidence: mm[0].slice(0, 60) });
+      }
+    }
+    const people = Array.from(counts.entries())
+      .filter(([name, n]) => n >= 2 || keep.has(name))
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 30);
+    return { people, rels };
   }
 
   // 年龄与时间事件只作只读提醒：不写进人物笔记，也不参与关系图。
@@ -1590,7 +1687,7 @@ class RelationHelper extends obsidian.Plugin {
   }
 
   async insertAgeTemplate(file) {
-    await this.app.fileManager.processFrontmatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (fm) => {
       if (fm.birth == null) fm.birth = 1980;
       if (!Array.isArray(fm.timeline)) fm.timeline = [
         { year: 2000, event: '在这里写事件', note: '备注可留空' }
@@ -1624,6 +1721,10 @@ class RelationHelper extends obsidian.Plugin {
       return;
     }
 
+    // 重新生成时保留用户在 Canvas 里拖过的位置：按文件路径匹配旧节点。
+    const canvasPathEarly = safePath(this.settings.canvasPath) || '人物关系.canvas';
+    const priorPositions = await this.readCanvasPositions(canvasPathEarly);
+
     const nodes = [];
     const ageNotes = [];
     const edges = [];
@@ -1632,12 +1733,15 @@ class RelationHelper extends obsidian.Plugin {
       const id = 'n' + (i + 1);
       idOf.set(name, id);
       const file = nameToFile.get(name);
+      const saved = priorPositions.get(file.path);
+      const nx = saved ? saved.x : (i % 4) * 280;
+      const ny = saved ? saved.y : Math.floor(i / 4) * 150;
       nodes.push({
         id,
         type: 'file',
         file: file.path,
-        x: (i % 4) * 280,
-        y: Math.floor(i / 4) * 150,
+        x: nx,
+        y: ny,
         width: 240,
         height: 90
       });
@@ -1650,8 +1754,8 @@ class RelationHelper extends obsidian.Plugin {
             type: 'text',
             text: age + ' 岁',
             // 放在卡片下方 6px 处：卡片高 90、行距 150，不会压到下一张卡片。
-            x: (i % 4) * 280 + 8,
-            y: Math.floor(i / 4) * 150 + 96,
+            x: nx + 8,
+            y: ny + 96,
             width: 120,
             height: 28,
             color: '5'
@@ -1790,7 +1894,7 @@ class RelationHelper extends obsidian.Plugin {
       }
     }
 
-    const path = safePath(this.settings.canvasPath) || '人物关系.canvas';
+    const path = canvasPathEarly;
     const folder = path.substring(0, path.lastIndexOf('/'));
     if (folder) await this.ensureFolder(folder);
     // 旧版本会把用户指到 .md 的路径直接改写成 canvas JSON，等于毁掉一篇笔记。
@@ -1813,8 +1917,223 @@ class RelationHelper extends obsidian.Plugin {
     if (opened && leaf) await leaf.openFile(opened);
   }
 
+  // 读旧画布里的 file 节点坐标：重新生成时按路径复用，保留手动拖过的位置。
+  async readCanvasPositions(path) {
+    const map = new Map();
+    try {
+      const f = this.app.vault.getAbstractFileByPath(path);
+      if (!(f instanceof obsidian.TFile) || f.extension !== 'canvas') return map;
+      const raw = await this.app.vault.read(f);
+      const data = JSON.parse(raw);
+      for (const n of data.nodes || []) {
+        if (n && n.type === 'file' && typeof n.file === 'string') {
+          map.set(n.file, { x: Number(n.x) || 0, y: Number(n.y) || 0 });
+        }
+      }
+    } catch (e) { /* 旧画布损坏就当没有布局 */ }
+    return map;
+  }
+
+  // character-graph 代码块：支持 depth / height / groups 三个选项。
+  parseGraphOptions(source) {
+    const opts = { depth: 1, height: 360 };
+    for (const raw of String(source || '').split(/\r?\n/)) {
+      const m = raw.trim().match(/^([A-Za-z-]+)\s*[:：]\s*(.+)$/);
+      if (!m) continue;
+      const key = m[1].toLowerCase();
+      const value = m[2].trim();
+      if (key === 'depth') opts.depth = value === 'all' ? 9 : Math.max(0, Math.min(9, Number(value) || 1));
+      if (key === 'height') opts.height = Math.max(220, Math.min(1200, Number(String(value).replace(/px$/i, '')) || 360));
+    }
+    return opts;
+  }
+
+  // 取焦点人物 depth 跳内的节点与边。
+  async computeGraphData(focus, depth) {
+    const { records, nameToFile } = await this.collect();
+    const allEdges = [];
+    for (const rec of records) {
+      for (const rel of rec.rels) {
+        if (!nameToFile.has(rel.target)) continue;
+        allEdges.push({ from: rec.file.basename, to: rel.target, label: rel.role });
+      }
+    }
+    if (!focus) return { names: [], edges: [] };
+    const adj = new Map();
+    for (const e of allEdges) {
+      if (!adj.has(e.from)) adj.set(e.from, []);
+      if (!adj.has(e.to)) adj.set(e.to, []);
+      adj.get(e.from).push(e.to);
+      adj.get(e.to).push(e.from);
+    }
+    const seen = new Set([focus]);
+    let frontier = [focus];
+    for (let d = 0; d < (depth || 1); d++) {
+      const next = [];
+      for (const cur of frontier) {
+        for (const nb of adj.get(cur) || []) {
+          if (seen.has(nb)) continue;
+          seen.add(nb);
+          next.push(nb);
+        }
+      }
+      frontier = next;
+    }
+    return {
+      names: Array.from(seen),
+      edges: allEdges.filter((e) => seen.has(e.from) && seen.has(e.to))
+    };
+  }
+
+  // 环形布局；已保存的坐标优先。
+  layoutGraph(names, focus, edges, saved, height) {
+    const W = 640;
+    const cx = W / 2;
+    const cy = height / 2;
+    const pos = new Map();
+    const adj = new Map(names.map((n) => [n, []]));
+    for (const e of edges) {
+      if (!adj.has(e.from) || !adj.has(e.to)) continue;
+      adj.get(e.from).push(e.to);
+      adj.get(e.to).push(e.from);
+    }
+    const level = new Map([[focus, 0]]);
+    const queue = [focus];
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const nb of adj.get(cur) || []) {
+        if (level.has(nb)) continue;
+        level.set(nb, (level.get(cur) || 0) + 1);
+        queue.push(nb);
+      }
+    }
+    const rings = new Map();
+    for (const n of names) {
+      const d = level.has(n) ? level.get(n) : 1;
+      if (!rings.has(d)) rings.set(d, []);
+      rings.get(d).push(n);
+    }
+    const r0 = Math.min(150, height * 0.32);
+    for (const [d, list] of rings) {
+      if (d === 0) {
+        for (const n of list) pos.set(n, { x: cx - 42, y: cy - 14 });
+        continue;
+      }
+      const r = r0 + (d - 1) * 110;
+      list.forEach((n, i) => {
+        const a = (Math.PI * 2 * i) / list.length - Math.PI / 2;
+        pos.set(n, { x: cx + Math.cos(a) * r - 42, y: cy + Math.sin(a) * r - 14 });
+      });
+    }
+    for (const n of Object.keys(saved || {})) {
+      if (!pos.has(n)) continue;
+      const p = saved[n] || {};
+      pos.set(n, { x: Number(p.x) || 0, y: Number(p.y) || 0 });
+    }
+    return pos;
+  }
+
+  async renderInlineGraph(el, source, ctx) {
+    const opts = this.parseGraphOptions(source);
+    const focus = ctx && ctx.sourcePath ? ctx.sourcePath.split('/').pop().replace(/\.md$/i, '') : '';
+    const { names, edges } = await this.computeGraphData(focus, opts.depth);
+    if (!el.isConnected) return;
+    const wrap = el.createEl('div', { cls: 'crg-wrap' });
+    wrap.style.height = opts.height + 'px';
+    if (!names.length) {
+      wrap.createEl('div', { cls: 'crg-empty', text: '当前笔记没有可显示的关系' });
+      return;
+    }
+    const pos = this.layoutGraph(names, focus, edges, this.settings.graphPositions || {}, opts.height);
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'crg-svg');
+    wrap.appendChild(svg);
+    const links = [];
+    for (const e of edges) {
+      if (!pos.has(e.from) || !pos.has(e.to)) continue;
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('class', 'crg-edge');
+      const label = document.createElementNS(ns, 'text');
+      label.setAttribute('class', 'crg-edge-label');
+      label.textContent = e.label;
+      svg.appendChild(line);
+      svg.appendChild(label);
+      links.push({ e, line, label });
+    }
+    const nodeEls = new Map();
+    const drawEdges = () => {
+      for (const { e, line, label } of links) {
+        const a = nodeEls.get(e.from);
+        const b = nodeEls.get(e.to);
+        if (!a || !b) continue;
+        const ax = (parseFloat(a.style.left) || 0) + (a.offsetWidth || 84) / 2;
+        const ay = (parseFloat(a.style.top) || 0) + (a.offsetHeight || 28) / 2;
+        const bx = (parseFloat(b.style.left) || 0) + (b.offsetWidth || 84) / 2;
+        const by = (parseFloat(b.style.top) || 0) + (b.offsetHeight || 28) / 2;
+        line.setAttribute('x1', String(ax));
+        line.setAttribute('y1', String(ay));
+        line.setAttribute('x2', String(bx));
+        line.setAttribute('y2', String(by));
+        label.setAttribute('x', String((ax + bx) / 2));
+        label.setAttribute('y', String((ay + by) / 2 - 4));
+      }
+    };
+    for (const name of names) {
+      const p = pos.get(name) || { x: 0, y: 0 };
+      const node = wrap.createEl('div', { cls: 'crg-node', text: name });
+      node.style.left = p.x + 'px';
+      node.style.top = p.y + 'px';
+      nodeEls.set(name, node);
+      let dragging = false;
+      let moved = false;
+      let sx = 0;
+      let sy = 0;
+      let ox = 0;
+      let oy = 0;
+      node.addEventListener('pointerdown', (ev) => {
+        dragging = true;
+        moved = false;
+        sx = ev.clientX;
+        sy = ev.clientY;
+        ox = parseFloat(node.style.left) || 0;
+        oy = parseFloat(node.style.top) || 0;
+        if (node.setPointerCapture) node.setPointerCapture(ev.pointerId);
+        node.addClass('crg-drag');
+        ev.preventDefault();
+      });
+      node.addEventListener('pointermove', (ev) => {
+        if (!dragging) return;
+        const dx = ev.clientX - sx;
+        const dy = ev.clientY - sy;
+        if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+        node.style.left = (ox + dx) + 'px';
+        node.style.top = (oy + dy) + 'px';
+        drawEdges();
+      });
+      const endDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        node.removeClass('crg-drag');
+        const x = parseFloat(node.style.left) || 0;
+        const y = parseFloat(node.style.top) || 0;
+        this.settings.graphPositions = this.settings.graphPositions || {};
+        this.settings.graphPositions[name] = { x, y };
+        this.saveSettings();
+      };
+      node.addEventListener('pointerup', endDrag);
+      node.addEventListener('pointercancel', endDrag);
+      node.addEventListener('click', () => {
+        if (moved) { moved = false; return; }
+        const target = this.app.metadataCache.getFirstLinkpathDest(name, '');
+        if (target) this.app.workspace.getLeaf(true).openFile(target);
+      });
+    }
+    drawEdges();
+  }
+
   async insertTemplate(file) {
-    await this.app.fileManager.processFrontmatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (fm) => {
       if (!Array.isArray(fm.relations)) fm.relations = [];
       if (fm.relations.length) return;
       fm.relations.push({ target: '对方姓名', role: '关系称呼', reverse: '反向称呼', certainty: '确定' });
@@ -1823,7 +2142,7 @@ class RelationHelper extends obsidian.Plugin {
   }
 
   async insertGroupTemplate(file) {
-    await this.app.fileManager.processFrontmatter(file, (fm) => {
+    await this.app.fileManager.processFrontMatter(file, (fm) => {
       if (!Array.isArray(fm.groups)) fm.groups = [];
       if (fm.groups.length) return;
       fm.groups.push({ type: '家庭', members: ['父亲姓名', '母亲姓名', '孩子姓名'] });

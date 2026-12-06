@@ -15,6 +15,18 @@ Relationship lines in your notes become an editable Canvas graph. Chinese kinshi
 - **Custom lexicon.** Extend or override relationships with a JSON object in settings.
 - **Local only.** No network requests, no telemetry, no account.
 
+## Terminology
+
+| Term | Meaning | Syntax |
+|---|---|---|
+| **Group** (团组) | A collective unit — family, clan, company, department, guild, class. It says who the crowd is, not how two people relate. | `groups:` or `- 团组[家庭]：[[A]]、[[B]]` |
+| **Group type** | The word in brackets; drives auto-naming and colour. | `[家庭]` `[部门]` `[兄弟]` |
+| **Leader / member** | Roles inside a group. Declaring a leader draws superior–subordinate edges automatically. | `leader:` or `领导 [[X]]` |
+| **Parent** | A group nested under a larger group, forming a hierarchy. | `parent:` or `；隶属 家族名` |
+| **Relationship** | One person's term for another, with direction. | `- 母亲：[[陈敏]]` |
+| **Reverse term** | What you are from the other side's view (mother ↔ son / daughter). | `reverse:` |
+| **Lexicon** | The built-in 229 entries (218 Chinese and 11 English) plus your custom term → reverse mapping. | JSON in settings |
+
 ## Installation
 
 **From the community directory**
@@ -31,6 +43,8 @@ Relationship lines in your notes become an editable Canvas graph. Chinese kinshi
 3. Reload Obsidian and enable the plugin under Settings → Community plugins.
 
 ## Usage
+
+Full syntax reference: [USAGE.md](./USAGE.md).
 
 ### Author: write relationships and build a graph
 
@@ -64,7 +78,7 @@ Groups use `groups:` in frontmatter or `- 团组[家庭]：[[甲]]、[[乙]]` in
 3. Review the extracted characters and relationships — rename, keep or delete each row.
 4. Click **Build graph**. Notes and a Canvas are written to `人物关系助手/读者分析/<book>/`.
 
-Reader extraction is rule-based and runs locally. It finds Chinese names and a fixed set of relationship patterns; it does not resolve pronouns or infer unstated relationships. Review every row before exporting.
+Reader extraction is rule-based and runs locally. It finds Chinese names, capitalised English names, and a fixed set of relationship patterns in both languages; it does not resolve pronouns or infer unstated relationships. Review every row before exporting.
 
 ### Commands
 
@@ -88,9 +102,31 @@ Fifteen commands, all prefixed with `人物关系：` in the palette:
 | 打开读者页（拖入小说出图） | Reader page for dropping a novel |
 | 重新选择读者/作者 | Switch role |
 
+### Embed a graph in a note
+
+Put a `character-graph` block in any character note and the graph renders inline, in reading view and live preview:
+
+````markdown
+```character-graph
+depth: 1
+height: 360
+```
+````
+
+- `depth` — how many hops from the current note to follow (1 by default, or `all`).
+- `height` — canvas height in pixels.
+
+Drag any node to rearrange the layout; positions are saved per character and restored next time. Click a node to open that note.
+
 ### Settings
 
 Character folder, canvas output path, reader output folder, body parsing, colour by relationship, show group frames, default age mode, story year, show age on canvas, timeline canvas path, and a custom relationship lexicon (JSON).
+
+## Language support
+
+The interface is in Chinese, but relationship declarations are language-neutral: both `- father: [[John]]` and `- 母亲：[[陈敏]]` work. The built-in lexicon has 218 Chinese and 11 English terms, and you can add more with the JSON setting.
+
+Reader mode was built for Chinese fiction, and now also picks up English names and simple English relationship sentences such as "John is Mary's father", "John's father is Michael" and "John is the father of Mary". It does not resolve pronouns, may split a full name from a given name, and does not extract ages from English prose — review every candidate before building the graph. Groups, hierarchy, age/timeline, consistency checks and Canvas output are language-neutral. Reader results are written to the fixed folder `人物关系助手/读者分析/<book>/`; that folder name is currently Chinese.
 
 ## Privacy
 
@@ -113,6 +149,19 @@ MIT. See [LICENSE](./LICENSE).
 解析人物笔记中的关系、团组与年龄时间轴，检查一致性，并生成 Obsidian 关系画布。面向小说作者梳理设定，也面向读者从小说文本中快速得到一张可编辑的关系图。
 
 完全免费、开源（MIT）、本地运行。不联网、不收集数据、不需要账号。
+
+### 内嵌关系图
+
+在任意人物笔记里写：
+
+````markdown
+```character-graph
+depth: 1
+height: 360
+```
+````
+
+关系图会直接渲染在笔记里，不用跳到画布。节点可以拖动，位置按人物记住；点节点打开对应笔记。重新生成 `.canvas` 时，你拖过的坐标也会保留。
 
 ### 功能
 
@@ -160,17 +209,23 @@ MIT. See [LICENSE](./LICENSE).
 
 Obsidian 里已有几款人物关系/家谱插件，多数要求先把人物与关系手写进 frontmatter，然后用插件自己的视图把图渲染出来。这个插件的取舍不同：
 
-| | 常见做法（Relations、Loreweaver、StoryLine 等） | 人物关系助手 |
+| | 常见做法（Relations、Loreweaver、StoryLine 等） | Character Relation Helper |
 |---|---|---|
 | 数据从哪来 | 先手写关系字段 | 手写声明**或**直接拖入小说，本地初筛 |
-| 图的产物 | 插件自绘视图，停用插件后图就看不到 | 原生 `.canvas` 文件，可继续手改、分享、进版本库 |
-| 中文称呼 | 关系类型是固定英文词，不推断反向 | 内置 218 条中文关系，按性别推断反向 |
+| 图的产物 | 插件自绘视图，停用插件后图就看不到 | 以原生 `.canvas` 为主，也可在笔记里内嵌一张可拖动的小图；停用插件后 `.canvas` 仍在 |
+| 中文称呼 | 关系类型是固定英文词，不推断反向 | 内置 218 条中文 + 11 条英文关系，按性别推断反向 |
 | 一致性 | 多数只负责画图 | 检查缺失、单向、称呼冲突、团组层级，并按事件推算年龄 |
 | 体量 | 完整写作工作台，或通用图谱工具 | 单文件、无依赖，装完即用 |
 
 **适合**：想先把关系图快速搞出来、再决定要不要整理成人物笔记的人；读者用来理清一本小说的人物；作者用来核对称呼、团组与年龄。
 
-**不适合**：需要笔记内嵌关系图、拖拽式交互编辑、或章节/伏笔/大纲整套写作流的场景——那些用 Relations 或 StoryLine 更顺手。
+**不适合**：需要章节/伏笔/大纲整套写作流的场景——那些用 StoryLine 更顺手；插件界面目前只有中文，读者模式对英文小说只做基础句式初筛，详见「语言支持」。
+
+### 语言支持
+
+界面目前只有中文。手写关系声明时中英文称呼都可用（如 `- father: [[John]]`）：内置 218 条中文 + 11 条英文关系，可在设置里用 JSON 补充英文词条。
+
+读者模式的初筛本来面向中文小说，现在也能识别英文人名与基础英文句式（"John is Mary's father"、"John's father is Michael"、"John is the father of Mary"）。英文全名可能与名分成两条、不做指代消解、不抽英文年龄事件，请在结果表里手动合并核对。团组、层级、年龄时间轴、一致性检查与画布输出与语言无关。读者结果固定写入 `人物关系助手/读者分析/书名/`，该文件夹名目前仍是中文。
 
 ### 隐私与数据
 
