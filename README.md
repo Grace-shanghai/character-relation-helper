@@ -10,7 +10,7 @@ Relationship lines in your notes become an editable Canvas graph. Chinese kinshi
 - **Reverse-term inference.** A built-in lexicon of 218 Chinese and 11 English relationships infers the reverse term, taking the person's gender into account (mother → son / daughter).
 - **Consistency checks.** Missing target notes, one-way relationships, conflicting terms at the two ends, group membership, and age/timeline reminders.
 - **Groups and hierarchy.** Family groups, sibling groups, one leader to many members, families under a clan, and links between groups — rendered as nested Canvas frames.
-- **Reader mode.** Drop a `.md` or `.txt` novel onto the reader page, review the locally extracted characters and relationships, then export notes plus a Canvas.
+- **Reader mode.** Drop a `.md`, `.txt` or `.docx` novel onto the reader page, review the locally extracted characters and relationships, then export notes plus a Canvas.
 - **Age and timeline.** Birth year, events and event ages are all optional; ages are derived from events. Checks are reminders only and never edit your notes.
 - **Custom lexicon.** Extend or override relationships with a JSON object in settings.
 - **Local only.** No network requests, no telemetry, no account.
@@ -74,7 +74,7 @@ Groups use `groups:` in frontmatter or `- 团组[家庭]：[[甲]]、[[乙]]` in
 ### Reader: drop a novel, get a graph
 
 1. Run `人物关系：打开读者页（拖入小说出图）`.
-2. Drop a `.md` or `.txt` file onto the page, or click to pick one.
+2. Drop a `.md`, `.txt` or `.docx` file onto the page, or click to pick one.
 3. Review the extracted characters and relationships — rename, keep or delete each row.
 4. Click **Build graph**. Notes and a Canvas are written to `人物关系助手/读者分析/<book>/`.
 
@@ -82,7 +82,7 @@ Reader extraction is rule-based and runs locally. It finds Chinese names, capita
 
 ### Commands
 
-Fifteen commands, all prefixed with `人物关系：` in the palette:
+Nineteen commands, all prefixed with `人物关系：` in the palette:
 
 | Command | What it does |
 |---|---|
@@ -101,6 +101,10 @@ Fifteen commands, all prefixed with `人物关系：` in the palette:
 | 打开作者工作台 | Button-based author workbench |
 | 打开读者页（拖入小说出图） | Reader page for dropping a novel |
 | 重新选择读者/作者 | Switch role |
+| 导出关系图（SVG） | Export the graph as a standalone SVG |
+| 导出关系表（CSV） | Export all relationships as CSV |
+| 导出关系矩阵（CSV） | Export a person × relation-type matrix, columns ordered by you |
+| 复原自动布局 | Clear dragged positions and rebuild the canvas |
 
 ### Embed a graph in a note
 
@@ -120,7 +124,7 @@ Drag any node to rearrange the layout; positions are saved per character and res
 
 ### Settings
 
-Character folder, canvas output path, reader output folder, body parsing, colour by relationship, show group frames, default age mode, story year, show age on canvas, timeline canvas path, and a custom relationship lexicon (JSON).
+Character folder, canvas output path, reader output folder, body parsing, colour by relationship, show group frames, default age mode, story year, show age on canvas, timeline canvas path, talk threshold for "交谈" edges, matrix column order for exports, and a custom relationship lexicon (JSON). Exports go to `人物关系助手/导出/`.
 
 ## Language support
 
@@ -165,7 +169,7 @@ height: 360
 
 ### 功能
 
-- **读者模式**：安装后选择「我是读者」，把 `.md` / `.txt` 小说拖入页面。插件在本地初筛人名与称呼关系，你逐条勾选、改名、改称呼、删除，再一键生成人物笔记和关系画布。原文只读取，不改动。
+- **读者模式**：安装后选择「我是读者」，把 `.md` / `.txt` / `.docx` 小说拖入页面。插件在本地初筛人名与称呼关系，你逐条勾选、改名、改称呼、删除，再一键生成人物笔记和关系画布。原文只读取，不改动。
 - **作者工作台**：`Ctrl + P` →「打开作者工作台」，18 个按钮完成插入关系、家庭团组、家族隶属、王府/部门、团组关系、出生年、事件、事件＋年龄，以及检查、补全、出图。
 - **关系声明**：正文写 `- 母亲：[[陈敏]]`，或 frontmatter 写 `relations`，两种可混用。插件检查目标是否存在、是否单向、两端称呼是否冲突。
 - **关系词表**：内置 218 条中文关系 + 11 条英文，覆盖亲属、师门、职场商务、服务日常、军警、门派宗教、网络平台与常见社会关系；设置里可用 JSON 自定义补充或覆盖，反向推断、一致性检查与读者模式抽句立刻生效。

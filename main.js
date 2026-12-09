@@ -284,6 +284,15 @@ const READER_VIEW_TYPE = 'character-reader-view';
 
 const SINGLE_SURNAMES = '王李张刘陈杨黄赵周吴徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾肖田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤';
 const NAME_STOPWORDS = new Set(['金陵', '贾府', '王府', '中国', '时间', '世界', '事情', '方法', '后来', '主要', '什么', '怎么', '因为', '所以', '但是', '如果', '小说', '作者', '读者', '故事', '人物', '关系', '问题', '结果', '文件', '目录', '章节', '里面', '已经', '先生', '太太', '小姐', '丫鬟', '经理', '太太']);
+// 姓氏字开头的高频常用词：规则式初筛会把它们当成人名（于是/周围/许多/何况…）。
+// 这一批是《红楼梦》《百年孤独》实测里冒出来的，再加常见同型词。
+for (const w of [
+  '何况', '何处', '何人', '何时', '何必', '何等', '如何', '于是', '周围', '许多', '任何',
+  '高兴', '黎明', '金鱼', '戴着', '向他', '向她', '马上', '马路', '金额', '林中', '雷同',
+  '白色', '白天', '石头', '万分', '严重', '夏日', '江湖', '范本', '钟声', '陆地', '陆续',
+  '叶子', '丁香', '于是', '向来', '向往', '向前', '向后', '金子', '金家', '雷声', '毛线',
+  '汪洋', '丁点', '叶子', '花子', '片子', '句子', '步子', '方才', '方才', '于是'
+]) NAME_STOPWORDS.add(w);
 
 // 初筛的收尾字：两个字的人名后面常常紧跟这些字，会被贪婪正则吞成三个字。
 // 「强收尾」几乎不可能出现在中文人名末尾，单个变体也要并回两字；
@@ -354,7 +363,9 @@ const DEFAULT_SETTINGS = {
   showAgeOnCanvas: false,
   timelineCanvasPath: '',
   relationsJson: '',
-  graphPositions: {}
+  graphPositions: {},
+  talkMin: 2,
+  matrixColumns: ''
 };
 
 function norm(s) {
@@ -382,8 +393,72 @@ function safeFileName(name) {
 }
 
 // 中文小说 txt 有相当一部分是 GBK/GB18030。先按 UTF-8 解，出现替换字符再换编码。
-async function decodeFileText(file) {
+// .docx 走 zip 解析：只取 word/document.xml，不引第三方库。
+async function inflateRawBytes(bytes) {
+  if (typeof DecompressionStream === 'undefined') return null;
   try {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch (e) {
+    return null;
+  }
+}
+
+function docxXmlToText(xml) {
+  return xml
+    .replace(/<w:tab[^>]*\/>/g, '\t')
+    .replace(/<w:br[^>]*\/>/g, '\n')
+    .replace(/<\/w:p>/g, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+async function extractDocxText(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 66000); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) return null;
+  const count = dv.getUint16(eocd + 10, true);
+  const cdOffset = dv.getUint32(eocd + 16, true);
+  let p = cdOffset;
+  for (let i = 0; i < count; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true);
+    const compSize = dv.getUint32(p + 20, true);
+    const nameLen = dv.getUint16(p + 28, true);
+    const extraLen = dv.getUint16(p + 30, true);
+    const commentLen = dv.getUint16(p + 32, true);
+    const localOff = dv.getUint32(p + 42, true);
+    const name = new TextDecoder('utf-8').decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    if (name === 'word/document.xml') {
+      const lNameLen = dv.getUint16(localOff + 26, true);
+      const lExtraLen = dv.getUint16(localOff + 28, true);
+      const start = localOff + 30 + lNameLen + lExtraLen;
+      const data = bytes.subarray(start, start + compSize);
+      const xmlBytes = method === 8 ? await inflateRawBytes(data) : data;
+      if (!xmlBytes) return null;
+      return docxXmlToText(new TextDecoder('utf-8').decode(xmlBytes));
+    }
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return null;
+}
+
+async function decodeFileText(file) {
+  const name = String(file && file.name ? file.name : '').toLowerCase();
+  try {
+    if (name.endsWith('.docx')) {
+      const text = await extractDocxText(new Uint8Array(await file.arrayBuffer()));
+      if (!text) throw new Error('DOCX_PARSE_FAILED');
+      return text;
+    }
+    if (name.endsWith('.doc')) throw new Error('DOC_LEGACY');
     if (typeof file.text === 'function' && typeof file.arrayBuffer !== 'function') {
       return await file.text();
     }
@@ -399,6 +474,7 @@ async function decodeFileText(file) {
     }
     return utf8;
   } catch (e) {
+    if (e && (e.message === 'DOCX_PARSE_FAILED' || e.message === 'DOC_LEGACY')) throw e;
     return file.text();
   }
 }
@@ -582,6 +658,32 @@ class RelationHelper extends obsidian.Plugin {
       id: 'choose-role',
       name: '人物关系：重新选择读者/作者',
       callback: () => this.openRoleModal()
+    });
+    this.addCommand({
+      id: 'export-svg',
+      name: '人物关系：导出关系图（SVG）',
+      callback: () => this.exportGraphSvg()
+    });
+    this.addCommand({
+      id: 'export-csv',
+      name: '人物关系：导出关系表（CSV）',
+      callback: () => this.exportRelationsCsv()
+    });
+    this.addCommand({
+      id: 'export-matrix',
+      name: '人物关系：导出关系矩阵（CSV）',
+      callback: () => this.exportRelationMatrixCsv()
+    });
+    this.addCommand({
+      id: 'reset-layout',
+      name: '人物关系：复原自动布局',
+      callback: () => this.resetLayout()
+    });
+    // 侧边栏常驻图标：关掉页面后也能一键唤回（命令面板要打字，很多人找不到）。
+    this.addRibbonIcon('network', '人物关系助手', () => {
+      if (this.settings.role === '读者') this.activateReaderView();
+      else if (this.settings.role === '作者') this.activateAuthorView();
+      else this.openRoleModal();
     });
     this.addSettingTab(new RelationSettingTab(this.app, this));
     const firstRun = () => setTimeout(() => {
@@ -1164,6 +1266,16 @@ class RelationHelper extends obsidian.Plugin {
     issues.push(...this.ageIssues(records));
     const relCount = records.reduce((n, r) => n + r.rels.length, 0);
     const summary = `扫描 ${records.length} 篇人物笔记、${relCount} 条关系、${groups.length} 个团组、${groupLinks.length} 条团组关系，发现 ${issues.length} 处待处理。`;
+    if (!records.length) {
+      const folder = safePath(this.settings.folder);
+      issues.unshift({
+        level: 'warn',
+        who: '设置',
+        text: folder
+          ? `「人物笔记文件夹」指向 ${folder}，但这个文件夹里没有笔记；改成实际目录，或留空扫描全库`
+          : '没有扫描到任何笔记'
+      });
+    }
     new CheckModal(this.app, summary, issues).open();
   }
 
@@ -1471,36 +1583,91 @@ class RelationHelper extends obsidian.Plugin {
       counts.set(name, (counts.get(name) || 0) + 1);
     }
     const refined = this.refineNames(counts);
+    // 两字候选里以虚词/处所字收尾的，基本不是人名（白了/余岁/秦国/秦宫）。
+    for (const name of Array.from(refined.counts.keys())) {
+      if (name.length === 2 && /[了着是呢吧啊呀岁国宫城]$/.test(name)) {
+        refined.counts.delete(name);
+      }
+    }
+    // 姓名语境：只保留至少一次出现在「说/道/问/：」等语境里的候选。
+    // 这一条能一次性滤掉「许多/于你/任务/高台上」这类常用词，代价是极少提及的配角会被误杀。
+    const CTX = '说道问答曰笑看听闻见望叫喊喝叹怒惊命令率拜退进来去回走出入站坐唱哭';
+    const inNameContext = (name) => {
+      for (let i = raw.indexOf(name); i >= 0; i = raw.indexOf(name, i + 1)) {
+        const tail = raw.slice(i + name.length, i + name.length + 2);
+        if (!tail) return true;
+        if (tail[0] === '：' || tail[0] === ':') return true;
+        if (CTX.includes(tail[0]) || (tail[1] && CTX.includes(tail[1]))) return true;
+      }
+      return false;
+    };
+    // 关系句两端的人名无条件保留：它们可能只出现在「A 的 B 是 C」里。
     const rolePattern = this.rolePattern || buildRolePattern(BUILTIN_RELATIONS);
     const p1 = new RegExp(`(${namePattern})的(${rolePattern})是(${namePattern})`, 'g');
     const p2 = new RegExp(`(${namePattern})是(${namePattern})的(${rolePattern})`, 'g');
     const rawRels = [];
-    while ((m = p1.exec(raw)) !== null) rawRels.push({ from: m[1], role: m[2], to: m[3], evidence: m[0] });
-    while ((m = p2.exec(raw)) !== null) rawRels.push({ from: m[2], role: m[3], to: m[1], evidence: m[0] });
+    const relNames = new Set();
+    let mm;
+    while ((mm = p1.exec(raw)) !== null) {
+      rawRels.push({ from: mm[1], role: mm[2], to: mm[3], evidence: mm[0] });
+      relNames.add(mm[1]); relNames.add(mm[3]);
+    }
+    while ((mm = p2.exec(raw)) !== null) {
+      rawRels.push({ from: mm[2], role: mm[3], to: mm[1], evidence: mm[0] });
+      relNames.add(mm[1]); relNames.add(mm[2]);
+    }
+    for (const name of Array.from(refined.counts.keys())) {
+      if (relNames.has(name)) continue;
+      if (!inNameContext(name)) refined.counts.delete(name);
+    }
 
     const rels = [];
     const seen = new Set();
-    const addRel = (fromRaw, role, toRaw, evidence) => {
+    const weights = new Map();
+    const addRel = (fromRaw, role, toRaw, evidence, weight) => {
       const from = refined.canonical.get(fromRaw) || fromRaw;
       const to = refined.canonical.get(toRaw) || toRaw;
       if (!from || !to || from === to) return;
       if (!refined.counts.has(from) || !refined.counts.has(to)) return;
       const key = `${from}|${role}|${to}`;
-      if (seen.has(key)) return;
+      if (seen.has(key)) {
+        weights.set(key, (weights.get(key) || 1) + (Number(weight) || 1));
+        return;
+      }
       seen.add(key);
+      weights.set(key, Number(weight) || 1);
       rels.push({ from, role, to, evidence: String(evidence || '').slice(0, 60) });
     };
     for (const r of rawRels) addRel(r.from, r.role, r.to, r.evidence);
 
     const sentences = raw.split(/[。！？!?；;\n]+/).filter((s) => s.trim().length > 3);
     const top = Array.from(refined.counts.keys()).sort((a, b) => refined.counts.get(b) - refined.counts.get(a)).slice(0, 24);
+    // 「交谈」按共现次数累计：只出现一次的对话对不连边，否则整张图会变成毛线团。
+    const talkCount = new Map();
+    const talkSentence = new Map();
     for (const s of sentences.slice(0, 300)) {
       if (!/[说道问告诉遇见看见]/.test(s)) continue;
       const found = [];
       for (const n of top) if (s.includes(n)) found.push(n);
       if (found.length < 2) continue;
-      addRel(found[0], '交谈', found[1], s.trim());
+      const key = found[0] + '>' + found[1];
+      talkCount.set(key, (talkCount.get(key) || 0) + 1);
+      if (!talkSentence.has(key)) talkSentence.set(key, s.trim());
     }
+    const talkMin = Number(this.settings.talkMin) || 2;
+    const addTalk = (min) => {
+      for (const [key, times] of talkCount) {
+        if (times < min) continue;
+        const [from, to] = key.split('>');
+        addRel(from, '交谈', to, talkSentence.get(key), times);
+      }
+    };
+    addTalk(talkMin);
+    // 阈值 2 一条都没抽到时，自动放宽到 1，免得整页空白。
+    if (!rels.length && talkMin > 1) addTalk(1);
+    // 按次数从多到少排：关系表和图都先用最密切的那几条。
+    for (const r of rels) r.weight = weights.get(`${r.from}|${r.role}|${r.to}`) || 1;
+    rels.sort((a, b) => b.weight - a.weight);
     const people = Array.from(refined.counts.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count)
@@ -1651,7 +1818,8 @@ class RelationHelper extends obsidian.Plugin {
       if (!fileBase) continue;
       const lines = byPerson.get(p.name);
       const body = lines.length ? lines.join('\n') + '\n' : '- （暂无关系，可在插件中继续添加）\n';
-      const content = `# ${p.name}\n\n从小说《${safe}》初筛并经读者确认的人物关系。\n\n## 关系\n${body}`;
+      // 不写 # 名字：画布卡片已经显示文件名，再写一遍会重复两行。
+      const content = `从小说《${safe}》初筛并经读者确认的人物关系。\n\n## 关系\n${body}`;
       const target = folder + '/' + fileBase + '.md';
       if (this.app.vault.getAbstractFileByPath(target)) continue;
       await this.app.vault.create(target, content);
@@ -1723,10 +1891,13 @@ class RelationHelper extends obsidian.Plugin {
 
     // 重新生成时保留用户在 Canvas 里拖过的位置：按文件路径匹配旧节点。
     const canvasPathEarly = safePath(this.settings.canvasPath) || '人物关系.canvas';
-    const priorPositions = await this.readCanvasPositions(canvasPathEarly);
+    const priorPositions = (opts && opts.fresh)
+      ? new Map()
+      : await this.readCanvasPositions(canvasPathEarly);
 
     const nodes = [];
     const ageNotes = [];
+    const ageNoteFor = [];
     const edges = [];
     const idOf = new Map();
     order.forEach((name, i) => {
@@ -1749,6 +1920,7 @@ class RelationHelper extends obsidian.Plugin {
         const rec = records.find((r) => r.file.path === file.path);
         const age = rec ? this.ageOfRecord(rec) : null;
         if (age != null) {
+          ageNoteFor.push(name);
           ageNotes.push({
             id: 'a' + (ageNotes.length + 1),
             type: 'text',
@@ -1808,6 +1980,23 @@ class RelationHelper extends obsidian.Plugin {
           label: '下属',
           color: '2'
         });
+      }
+    }
+
+    // 力导向布局：连线多的节点靠近，减少交叉；手动拖过的坐标优先，不再重排。
+    const nameById = new Map();
+    for (const [name, id] of idOf) nameById.set(id, name);
+    if (!priorPositions.size) {
+      const laid = this.layoutForce(order, edges
+        .map((e) => ({ from: nameById.get(e.fromNode), to: nameById.get(e.toNode) }))
+        .filter((e) => e.from && e.to));
+      for (const n of nodes) {
+        const p = laid.get(nameById.get(n.id));
+        if (p) { n.x = p.x; n.y = p.y; }
+      }
+      for (let i = 0; i < ageNotes.length; i++) {
+        const nd = nodes.find((x) => nameById.get(x.id) === ageNoteFor[i]);
+        if (nd) { ageNotes[i].x = nd.x + 8; ageNotes[i].y = nd.y + 96; }
       }
     }
 
@@ -1917,6 +2106,178 @@ class RelationHelper extends obsidian.Plugin {
     if (opened && leaf) await leaf.openFile(opened);
   }
 
+  async exportGraphSvg() {
+    const { records } = await this.collect();
+    const nameSet = new Set(records.map((r) => r.file.basename));
+    const names = [];
+    const seen = new Set();
+    const edges = [];
+    for (const rec of records) {
+      const from = rec.file.basename;
+      for (const rel of rec.rels) {
+        if (!nameSet.has(rel.target)) continue;
+        if (!seen.has(from)) { seen.add(from); names.push(from); }
+        if (!seen.has(rel.target)) { seen.add(rel.target); names.push(rel.target); }
+        edges.push({ from, to: rel.target, label: rel.role });
+      }
+    }
+    if (!names.length) { new obsidian.Notice('没有可导出的关系'); return; }
+    const pos = this.layoutForce(names, edges);
+    let maxX = 0;
+    let maxY = 0;
+    for (const p of pos.values()) { maxX = Math.max(maxX, p.x + 240); maxY = Math.max(maxY, p.y + 90); }
+    const W = maxX + 60;
+    const H = maxY + 60;
+    const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const parts = [];
+    parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="sans-serif">`);
+    parts.push('<rect width="100%" height="100%" fill="#f7f4ec"/>');
+    for (const e of edges) {
+      const a = pos.get(e.from);
+      const b = pos.get(e.to);
+      if (!a || !b) continue;
+      const ax = a.x + 120;
+      const ay = a.y + 45;
+      const bx = b.x + 120;
+      const by = b.y + 45;
+      parts.push(`<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="#8c8172" stroke-width="1.2"/>`);
+      parts.push(`<text x="${(ax + bx) / 2}" y="${(ay + by) / 2 - 4}" font-size="11" fill="#6b6257" text-anchor="middle">${esc(e.label)}</text>`);
+    }
+    for (const name of names) {
+      const p = pos.get(name);
+      parts.push(`<rect x="${p.x}" y="${p.y}" width="240" height="90" rx="8" fill="#fffdf8" stroke="#c9c1b1"/>`);
+      parts.push(`<text x="${p.x + 120}" y="${p.y + 54}" font-size="16" fill="#1f1b16" text-anchor="middle">${esc(name)}</text>`);
+    }
+    parts.push('</svg>');
+    const folder = '人物关系助手/导出';
+    await this.ensureFolder(folder);
+    const path = folder + '/人物关系图.svg';
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    if (existing) await this.app.vault.modify(existing, parts.join('\n'));
+    else await this.app.vault.create(path, parts.join('\n'));
+    new obsidian.Notice(`已导出 SVG：${names.length} 人 / ${edges.length} 条关系 → ${path}`);
+  }
+
+  // 人物 × 关系类型矩阵：一行一个人，一列一种关系；列序可在设置里指定。
+  async exportRelationMatrixCsv() {
+    const { records } = await this.collect();
+    // 列归并：子女、兄弟姐妹合并成一组，其余称呼各自成列。
+    const GROUPS = [
+      { name: '子女', roles: ['儿子', '女儿', '养子', '养女', '继子', '继女'] },
+      { name: '兄弟姐妹', roles: ['哥哥', '弟弟', '姐姐', '妹妹', '兄', '弟', '姐', '妹'] },
+      { name: '父母', roles: ['父亲', '母亲', '爸爸', '妈妈'] }
+    ];
+    const columnOf = (role) => {
+      const hit = GROUPS.find((g) => g.roles.includes(role));
+      return hit ? hit.name : role;
+    };
+    const roleCount = new Map();
+    for (const rec of records) {
+      for (const rel of rec.rels) {
+        const col = columnOf(rel.role);
+        roleCount.set(col, (roleCount.get(col) || 0) + 1);
+      }
+    }
+    if (!roleCount.size) { new obsidian.Notice('没有可导出的关系'); return; }
+    const wanted = String(this.settings.matrixColumns || '')
+      .split(/[,，、\s]+/).map((s) => s.trim()).filter(Boolean);
+    const columns = [];
+    for (const entry of wanted) {
+      const col = columnOf(entry);
+      if (roleCount.has(col) && !columns.includes(col)) columns.push(col);
+    }
+    const rest = Array.from(roleCount.keys())
+      .filter((role) => !columns.includes(role))
+      .sort((a, b) => (roleCount.get(b) - roleCount.get(a)) || a.localeCompare(b, 'zh'));
+    columns.push(...rest);
+    // 归并列会丢掉「父/母」「子/女」的区分，在名字后补一个短括号。
+    const SHORT = {
+      父亲: '父', 爸爸: '父', 母亲: '母', 妈妈: '母',
+      儿子: '子', 养子: '子', 继子: '子', 女儿: '女', 养女: '女', 继女: '女',
+      哥哥: '兄', 兄: '兄', 弟弟: '弟', 弟: '弟', 姐姐: '姐', 姐: '姐', 妹妹: '妹', 妹: '妹'
+    };
+    const rows = [];
+    for (const rec of records) {
+      const cellMap = new Map();
+      for (const rel of rec.rels) {
+        const col = columnOf(rel.role);
+        if (!cellMap.has(col)) cellMap.set(col, []);
+        const list = cellMap.get(col);
+        const short = SHORT[rel.role];
+        const label = short ? `${rel.target}（${short}）` : rel.target;
+        if (!list.includes(label)) list.push(label);
+      }
+      let filled = 0;
+      let total = 0;
+      for (const role of columns) {
+        if (!cellMap.has(role)) continue;
+        filled++;
+        total += cellMap.get(role).length;
+      }
+      const fm = (this.app.metadataCache.getFileCache(rec.file) || {}).frontmatter || {};
+      const identity = norm(fm.identity || fm.身份 || fm.角色定位 || '');
+      const job = norm(fm.job || fm.职业 || fm.occupation || '');
+      const age = this.ageOfRecord(rec);
+      rows.push({
+        name: rec.file.basename,
+        identity,
+        job,
+        age: age == null ? '' : age + ' 岁',
+        cellMap,
+        filled,
+        total
+      });
+    }
+    rows.sort((a, b) => (b.filled - a.filled) || (b.total - a.total) || a.name.localeCompare(b.name, 'zh'));
+    const table = [['人物', '身份', '职业', '年龄', ...columns, '关系数']];
+    for (const row of rows) {
+      table.push([row.name, row.identity, row.job, row.age,
+        ...columns.map((role) => (row.cellMap.get(role) || []).join('、')), String(row.total)]);
+    }
+    const csv = '\ufeff' + table.map((r) => r.map((v) => {
+      const s = String(v == null ? '' : v);
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }).join(',')).join('\r\n') + '\r\n';
+    const folder = '人物关系助手/导出';
+    await this.ensureFolder(folder);
+    const path = folder + '/关系矩阵.csv';
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    if (existing) await this.app.vault.modify(existing, csv);
+    else await this.app.vault.create(path, csv);
+    new obsidian.Notice(`已导出矩阵：${rows.length} 人 × ${columns.length} 类关系 → ${path}`);
+  }
+
+  async exportRelationsCsv() {
+    const { records } = await this.collect();
+    const rows = [['人物', '称呼', '对象', '状态']];
+    let count = 0;
+    for (const rec of records) {
+      for (const rel of rec.rels) {
+        rows.push([rec.file.basename, rel.role, rel.target, rel.certainty || '确定']);
+        count++;
+      }
+    }
+    if (!count) { new obsidian.Notice('没有可导出的关系'); return; }
+    const csv = '\ufeff' + rows.map((r) => r.map((v) => {
+      const s = String(v == null ? '' : v);
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }).join(',')).join('\r\n') + '\r\n';
+    const folder = '人物关系助手/导出';
+    await this.ensureFolder(folder);
+    const path = folder + '/关系表.csv';
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    if (existing) await this.app.vault.modify(existing, csv);
+    else await this.app.vault.create(path, csv);
+    new obsidian.Notice(`已导出 CSV：${count} 条关系 → ${path}`);
+  }
+
+  async resetLayout() {
+    this.settings.graphPositions = {};
+    await this.saveSettings();
+    await this.buildCanvas({ fresh: true });
+    new obsidian.Notice('已清除手动布局，按自动布局重新生成');
+  }
+
   // 读旧画布里的 file 节点坐标：重新生成时按路径复用，保留手动拖过的位置。
   async readCanvasPositions(path) {
     const map = new Map();
@@ -1932,6 +2293,64 @@ class RelationHelper extends obsidian.Plugin {
       }
     } catch (e) { /* 旧画布损坏就当没有布局 */ }
     return map;
+  }
+
+  // 简单力导向布局（确定性，无随机数）：斥力 + 边的弹簧，最后落到 10px 网格。
+  layoutForce(names, links) {
+    const n = names.length;
+    if (n < 2) return new Map(names.map((name) => [name, { x: 0, y: 0 }]));
+    const W = 1400;
+    const H = 1000;
+    const pos = names.map((name, i) => {
+      const a = (Math.PI * 2 * i) / n;
+      return { name, x: W / 2 + Math.cos(a) * 420, y: H / 2 + Math.sin(a) * 320 };
+    });
+    const idx = new Map(pos.map((p, i) => [p.name, i]));
+    const edges = links
+      .map((l) => [idx.get(l.from), idx.get(l.to)])
+      .filter(([a, b]) => a != null && b != null && a !== b);
+    const k = Math.sqrt((W * H) / n) * 0.85;
+    for (let iter = 0; iter < 140; iter++) {
+      const disp = pos.map(() => ({ x: 0, y: 0 }));
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const dx = pos[i].x - pos[j].x;
+          const dy = pos[i].y - pos[j].y;
+          const d = Math.sqrt(dx * dx + dy * dy) || 0.01;
+          const f = (k * k) / d;
+          disp[i].x += (dx / d) * f;
+          disp[i].y += (dy / d) * f;
+          disp[j].x -= (dx / d) * f;
+          disp[j].y -= (dy / d) * f;
+        }
+      }
+      for (const [a, b] of edges) {
+        const dx = pos[a].x - pos[b].x;
+        const dy = pos[a].y - pos[b].y;
+        const d = Math.sqrt(dx * dx + dy * dy) || 0.01;
+        const f = (d * d) / k;
+        disp[a].x -= (dx / d) * f;
+        disp[a].y -= (dy / d) * f;
+        disp[b].x += (dx / d) * f;
+        disp[b].y += (dy / d) * f;
+      }
+      const temp = 60 * (1 - iter / 140) + 2;
+      for (let i = 0; i < n; i++) {
+        const len = Math.sqrt(disp[i].x * disp[i].x + disp[i].y * disp[i].y) || 1;
+        pos[i].x += (disp[i].x / len) * Math.min(len, temp);
+        pos[i].y += (disp[i].y / len) * Math.min(len, temp);
+      }
+    }
+    const minX = Math.min.apply(null, pos.map((p) => p.x));
+    const minY = Math.min.apply(null, pos.map((p) => p.y));
+    const out = new Map();
+    for (const p of pos) {
+      out.set(p.name, {
+        x: Math.round((p.x - minX + 40) / 10) * 10,
+        y: Math.round((p.y - minY + 40) / 10) * 10
+      });
+    }
+    return out;
   }
 
   // character-graph 代码块：支持 depth / height / groups 三个选项。
@@ -2459,8 +2878,22 @@ class ReaderView extends obsidian.ItemView {
   }
 
   async loadFile(file) {
-    this.state.text = await decodeFileText(file);
-    this.state.book = file.name.replace(/\.(md|txt|text)$/i, '');
+    let text = '';
+    try {
+      text = await decodeFileText(file);
+    } catch (e) {
+      const msg = e && e.message;
+      if (msg === 'DOC_LEGACY') {
+        new obsidian.Notice('旧版 .doc 不支持，请在 Word 里另存为 .docx 再拖入');
+      } else if (msg === 'DOCX_PARSE_FAILED') {
+        new obsidian.Notice('这个 .docx 解析失败：可能在 Word 里设了密码，或文件已损坏');
+      } else {
+        new obsidian.Notice('读取文件失败：' + (msg || e));
+      }
+      return;
+    }
+    this.state.text = text;
+    this.state.book = file.name.replace(/\.(md|txt|text|docx)$/i, '');
     const result = this.plugin.extractFromText(this.state.text);
     this.state.people = result.people.map((p) => Object.assign({}, p, { keep: true }));
     this.state.rels = result.rels.map((r) => Object.assign({}, r, { keep: true }));
@@ -2481,10 +2914,10 @@ class ReaderView extends obsidian.ItemView {
     top.createEl('p', { cls: 'reader-hint', text: '拖入小说 → 机器初筛人物与称呼 → 你逐条确认或修改 → 生成关系图。初筛只是候选，不代表定论。' });
 
     const zone = el.createEl('div', { cls: 'reader-drop' });
-    zone.createEl('div', { text: '把 .md / .txt 小说文件拖到这里' });
+    zone.createEl('div', { text: '把 .md / .txt / .docx 小说文件拖到这里' });
     const pick = zone.createEl('button', { cls: 'ca-btn', text: '或点击选择文件' });
     const input = zone.createEl('input', { type: 'file', cls: 'reader-file' });
-    input.accept = '.md,.txt,.text';
+    input.accept = '.md,.txt,.text,.docx';
     pick.addEventListener('click', () => input.click());
     input.addEventListener('change', () => {
       if (input.files && input.files[0]) this.loadFile(input.files[0]);
@@ -2504,6 +2937,11 @@ class ReaderView extends obsidian.ItemView {
     });
 
     const bar = el.createEl('div', { cls: 'ca-row' });
+    const clearAll = bar.createEl('button', { cls: 'ca-btn', text: '清除本次载入' });
+    clearAll.addEventListener('click', async () => {
+      this.state = { book: '', text: '', people: [], rels: [], reminders: [] };
+      await this.refresh();
+    });
     const reRun = bar.createEl('button', { cls: 'ca-btn', text: '重新初筛' });
     reRun.addEventListener('click', async () => {
       const result = this.plugin.extractFromText(this.state.text);
@@ -2548,10 +2986,11 @@ class ReaderView extends obsidian.ItemView {
     el.createEl('h3', { text: '人物（勾选保留，可直接改名）' });
     const pt = el.createEl('table');
     const ph = pt.createEl('thead').createEl('tr');
-    for (const h of ['保留', '姓名', '出现次数', '操作']) ph.createEl('th', { text: h });
+    for (const h of ['序', '保留', '姓名', '出现次数', '操作']) ph.createEl('th', { text: h });
     const pb = pt.createEl('tbody');
     this.state.people.forEach((p, i) => {
       const tr = pb.createEl('tr');
+      tr.createEl('td', { text: String(i + 1), cls: 'reader-rank' });
       const cb = tr.createEl('td').createEl('input', { type: 'checkbox' });
       cb.checked = p.keep;
       cb.addEventListener('change', () => { p.keep = cb.checked; });
@@ -2582,7 +3021,7 @@ class ReaderView extends obsidian.ItemView {
     el.createEl('h3', { text: '关系（勾选保留，可改称呼与两端人物）' });
     const rt = el.createEl('table');
     const rh = rt.createEl('thead').createEl('tr');
-    for (const h of ['保留', '从', '称呼', '到', '依据', '操作']) rh.createEl('th', { text: h });
+    for (const h of ['保留', '从', '称呼', '到', '次数', '依据', '操作']) rh.createEl('th', { text: h });
     const rb = rt.createEl('tbody');
     const names = this.state.people.map((p) => p.name);
     this.state.rels.forEach((r, i) => {
@@ -2607,6 +3046,7 @@ class ReaderView extends obsidian.ItemView {
       roleInp.value = r.role;
       roleInp.addEventListener('input', () => { r.role = roleInp.value; });
       mkSelect(r.to, 'to');
+      tr.createEl('td', { text: String(r.weight || 1) });
       tr.createEl('td', { text: r.evidence || '' });
       const del = tr.createEl('td').createEl('button', { cls: 'ca-btn', text: '删除' });
       del.addEventListener('click', () => {
@@ -2645,6 +3085,24 @@ class RelationSettingTab extends obsidian.PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
+    new obsidian.Setting(containerEl)
+      .setName('快捷操作')
+      .setDesc('不用记命令：这里直接打开功能页，或重新载入插件（改完文件后生效）。')
+      .addButton((btn) => btn
+        .setButtonText('启动')
+        .setCta()
+        .onClick(async () => {
+          if (this.plugin.settings.role === '作者') await this.plugin.activateAuthorView();
+          else await this.plugin.activateReaderView();
+        }))
+      .addButton((btn) => btn
+        .setButtonText('重新载入')
+        .onClick(() => {
+          this.app.commands.executeCommandById('app:reload');
+        }))
+      .addButton((btn) => btn
+        .setButtonText('选身份')
+        .onClick(() => this.plugin.openRoleModal()));
     new obsidian.Setting(containerEl)
       .setName('当前身份')
       .setDesc('读者=拖入小说出关系图；作者=用按钮写人物设定。换身份也可在命令面板执行「重新选择读者/作者」。')
@@ -2721,6 +3179,22 @@ class RelationSettingTab extends obsidian.PluginSettingTab {
         .setPlaceholder('小说人物关系示例/时间轴.canvas')
         .setValue(this.plugin.settings.timelineCanvasPath)
         .onChange(async (v) => { this.plugin.settings.timelineCanvasPath = safePath(v); await this.plugin.saveSettings(); }));
+    new obsidian.Setting(containerEl)
+      .setName('交谈关系阈值')
+      .setDesc('同一对人物至少共现几句才生成「交谈」关系。调成 1 会显示全部对白关系，但关系图会更密。')
+      .addDropdown((drop) => drop
+        .addOption('1', '1 句')
+        .addOption('2', '2 句')
+        .addOption('3', '3 句')
+        .setValue(String(this.plugin.settings.talkMin || 2))
+        .onChange(async (v) => { this.plugin.settings.talkMin = Number(v) || 2; await this.plugin.saveSettings(); }));
+    new obsidian.Setting(containerEl)
+      .setName('关系矩阵列顺序（可选）')
+      .setDesc('导出矩阵时列的先后。用逗号分隔关系称呼，例如：父亲,母亲,妻子,丈夫,领导,下属,朋友。没列出的关系排在后面，按出现次数排序。')
+      .addText((text) => text
+        .setPlaceholder('父亲,母亲,妻子,领导,下属')
+        .setValue(this.plugin.settings.matrixColumns || '')
+        .onChange(async (v) => { this.plugin.settings.matrixColumns = v.trim(); await this.plugin.saveSettings(); }));
     new obsidian.Setting(containerEl)
       .setName('自定义关系词表（可选）')
       .setDesc('在内置词表基础上补充或覆盖，写 JSON 对象。三种写法都支持：{"师兄": ["师弟", "师妹"]}、{"甲方": "乙方"}、{"父亲": {"男": "儿子", "女": "女儿"}}；想指定连线颜色可写 {"甲方": {"reverse": "乙方", "color": "2"}}。留空则只用内置词表。')

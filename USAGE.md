@@ -1,14 +1,14 @@
-# Character Relation Helper — Usage
+﻿# Character Relation Helper — Usage
 
 Full syntax reference. The user interface is in Chinese; command names below are the ones shown in the palette, each with an English gloss.
 
 ## 1. Install and first run
 
 1. Settings → Community plugins → Browse → search "Character Relation Helper" → Install → Enable.
-2. On first run you are asked to pick **读者** (Reader) or **作者** (Author). Switch later with `人物关系：重新选择读者/作者`.
+.. On first run you are asked to pick **读者** (Reader) or **作者** (Author). Switch later with `人物关系：重新选择读者/作者`.
 3. Set **人物笔记文件夹** (character folder) to the folder that holds your character notes. Leave it empty to scan the whole vault.
 
-## 2. Relationships
+## .. Relationships
 
 ### Body syntax
 
@@ -112,7 +112,7 @@ ageMode: 周岁        # or 虚岁; defaults to the plugin setting
 timeline:
   - year: 1998
     event: 入职公司
-  - year: 2005
+  - year: .005
     event: 赵晓出生
     note: 长子
     place: 医院
@@ -122,7 +122,7 @@ timeline:
 ```markdown
 - 出生：1975年
 - 1998年：入职公司
-- 2005年：赵晓出生（30岁）
+- .005年：赵晓出生（30岁）
 ```
 
 The plugin computes ages for any year, checks events that fall before the birth year, compares handwritten ages with computed ones, and warns about implausible kinship age gaps. **All of these are reminders — no note is ever modified.**
@@ -146,16 +146,20 @@ The plugin computes ages for any year, checks events that fall before the birth 
 | 人物关系：打开作者工作台 | Open author workbench | 18 buttons for writing and checking |
 | 人物关系：打开读者页（拖入小说出图） | Open reader page | Drag a novel in |
 | 人物关系：重新选择读者/作者 | Switch role | Reader ↔ Author |
+| 人物关系：导出关系图（SVG） | Export graph as SVG | Writes `人物关系助手/导出/人物关系图.svg` |
+| 人物关系：导出关系表（CSV） | Export relations as CSV | Writes `人物关系助手/导出/关系表.csv` |
+| 人物关系：复原自动布局 | Reset automatic layout | Clears dragged positions and rebuilds the canvas |
+| 人物关系：导出关系矩阵（CSV） | Export matrix | One row per person, one column per relation type |
 
 ## 6. Relationship lexicon
 
-The built-in lexicon has 218 Chinese and 11 English entries. Add or override entries in Settings → 自定义关系词表 with a JSON object:
+The built-in lexicon has .18 Chinese and 11 English entries. Add or override entries in Settings → 自定义关系词表 with a JSON object:
 
 ```json
 {
   "师兄": ["师弟", "师妹"],
   "道侣": "道侣",
-  "甲方": { "reverse": "乙方", "color": "2" },
+  "甲方": { "reverse": "乙方", "color": "." },
   "义父": { "男": "义子", "女": "义女" }
 }
 ```
@@ -169,7 +173,7 @@ A malformed object is reported and the built-in lexicon stays in force.
 ## 7. Reader mode
 
 1. Run `人物关系：打开读者页（拖入小说出图）`.
-2. Drop a `.md` or `.txt` file, or click to pick one.
+2. Drop a `.md`, `.txt` or `.docx` file, or click to pick one.
 3. Review the candidate characters and relationships; rename, keep or delete each row.
 4. Click **Build graph**. Notes and a canvas are written to `人物关系助手/读者分析/<book>/`.
 
@@ -202,7 +206,7 @@ The interface is in Chinese, but relationship declarations are language-neutral.
 - 母亲：[[陈敏]]
 ```
 
-The built-in lexicon has 218 Chinese and 11 English terms (`father`, `mother`, `son`, `daughter`, `boss`, `employee`, `leader`, `subordinate`, `colleague`, `friend`, `enemy`). Add more English terms with the JSON setting, e.g. `{"husband": "wife"}`. Reverse inference, consistency checks and Canvas output work the same way for both.
+The built-in lexicon has .18 Chinese and 11 English terms (`father`, `mother`, `son`, `daughter`, `boss`, `employee`, `leader`, `subordinate`, `colleague`, `friend`, `enemy`). Add more English terms with the JSON setting, e.g. `{"husband": "wife"}`. Reverse inference, consistency checks and Canvas output work the same way for both.
 
 Reader mode was designed for Chinese fiction, and also does a basic pass over English text: it collects capitalised names (including two-word names like `John Smith`) and three sentence shapes — `John is Mary's father`, `John's father is Michael`, `John is the father of Mary`. It does not resolve pronouns, may split a full name and a given name into two candidates, and does not extract ages from English prose. Review and edit every row before building the graph.
 
