@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 const obsidian = require('obsidian');
 
@@ -65,6 +65,7 @@ const BUILTIN_RELATIONS = {
   岳父: { 男: '女婿', 女: '儿媳' },
   岳母: { 男: '女婿', 女: '儿媳' },
   儿媳: { 男: '公公', 女: '婆婆' },
+  媳妇: { 男: '公公', 女: '婆婆' },
   女婿: { 男: '岳父', 女: '岳母' },
   继父: { 男: '继子', 女: '继女' },
   继母: { 男: '继子', 女: '继女' },
@@ -262,7 +263,7 @@ const GENDER_HINTS = {
   老公: '男', 干爹: '男', 养父: '男', 继父: '男', 干儿子: '男', 养子: '男', 继子: '男',
   母亲: '女', 妈妈: '女', 娘: '女', 祖母: '女', 奶奶: '女', 外祖母: '女', 外婆: '女',
   姐姐: '女', 姐: '女', 妹妹: '女', 女儿: '女', 妻子: '女', 孙女: '女', 外孙女: '女',
-  姑母: '女', 姑妈: '女', 姨母: '女', 姨妈: '女', 婆婆: '女', 岳母: '女', 儿媳: '女',
+  姑母: '女', 姑妈: '女', 姨母: '女', 姨妈: '女', 婆婆: '女', 岳母: '女', 儿媳: '女', 媳妇: '女',
   侄女: '女', 外甥女: '女', 师姐: '女', 师妹: '女', 女友: '女', 未婚妻: '女',
   老婆: '女', 干妈: '女', 养母: '女', 继母: '女', 干女儿: '女', 养女: '女', 继女: '女'
 };
@@ -498,6 +499,26 @@ function surname(name) {
 
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// 关系矩阵的列归并规则：导出与读者页预览共用。
+const MATRIX_GROUPS = [
+  { name: '父母', roles: ['父亲', '母亲', '爸爸', '妈妈'] },
+  { name: '子女', roles: ['儿子', '女儿', '养子', '养女', '继子', '继女'] },
+  { name: '兄弟姐妹', roles: ['哥哥', '弟弟', '姐姐', '妹妹', '兄', '弟', '姐', '妹'] }
+];
+const MATRIX_SHORT = {
+  父亲: '父', 爸爸: '父', 母亲: '母', 妈妈: '母',
+  儿子: '子', 养子: '子', 继子: '子', 女儿: '女', 养女: '女', 继女: '女',
+  哥哥: '兄', 兄: '兄', 弟弟: '弟', 弟: '弟', 姐姐: '姐', 姐: '姐', 妹妹: '妹', 妹: '妹'
+};
+function matrixColumnOf(role) {
+  const hit = MATRIX_GROUPS.find((g) => g.roles.includes(role));
+  return hit ? hit.name : role;
+}
+function matrixLabel(target, role) {
+  const short = MATRIX_SHORT[role];
+  return short ? target + '（' + short + '）' : target;
 }
 
 // 读者模式的关系句式直接从词表里生成，自定义词表加的角色也能被抽出来。
@@ -1819,7 +1840,12 @@ class RelationHelper extends obsidian.Plugin {
       const lines = byPerson.get(p.name);
       const body = lines.length ? lines.join('\n') + '\n' : '- （暂无关系，可在插件中继续添加）\n';
       // 不写 # 名字：画布卡片已经显示文件名，再写一遍会重复两行。
-      const content = `从小说《${safe}》初筛并经读者确认的人物关系。\n\n## 关系\n${body}`;
+      const fmLines = [];
+      if (p.identity) fmLines.push('identity: ' + p.identity);
+      if (p.job) fmLines.push('job: ' + p.job);
+      if (p.birth) fmLines.push('birth: ' + p.birth);
+      const front = fmLines.length ? '---\n' + fmLines.join('\n') + '\n---\n\n' : '';
+      const content = `${front}从小说《${safe}》初筛并经读者确认的人物关系。\n\n## 关系\n${body}`;
       const target = folder + '/' + fileBase + '.md';
       if (this.app.vault.getAbstractFileByPath(target)) continue;
       await this.app.vault.create(target, content);
@@ -2161,16 +2187,7 @@ class RelationHelper extends obsidian.Plugin {
   // 人物 × 关系类型矩阵：一行一个人，一列一种关系；列序可在设置里指定。
   async exportRelationMatrixCsv() {
     const { records } = await this.collect();
-    // 列归并：子女、兄弟姐妹合并成一组，其余称呼各自成列。
-    const GROUPS = [
-      { name: '子女', roles: ['儿子', '女儿', '养子', '养女', '继子', '继女'] },
-      { name: '兄弟姐妹', roles: ['哥哥', '弟弟', '姐姐', '妹妹', '兄', '弟', '姐', '妹'] },
-      { name: '父母', roles: ['父亲', '母亲', '爸爸', '妈妈'] }
-    ];
-    const columnOf = (role) => {
-      const hit = GROUPS.find((g) => g.roles.includes(role));
-      return hit ? hit.name : role;
-    };
+    const columnOf = matrixColumnOf;
     const roleCount = new Map();
     for (const rec of records) {
       for (const rel of rec.rels) {
@@ -2190,12 +2207,6 @@ class RelationHelper extends obsidian.Plugin {
       .filter((role) => !columns.includes(role))
       .sort((a, b) => (roleCount.get(b) - roleCount.get(a)) || a.localeCompare(b, 'zh'));
     columns.push(...rest);
-    // 归并列会丢掉「父/母」「子/女」的区分，在名字后补一个短括号。
-    const SHORT = {
-      父亲: '父', 爸爸: '父', 母亲: '母', 妈妈: '母',
-      儿子: '子', 养子: '子', 继子: '子', 女儿: '女', 养女: '女', 继女: '女',
-      哥哥: '兄', 兄: '兄', 弟弟: '弟', 弟: '弟', 姐姐: '姐', 姐: '姐', 妹妹: '妹', 妹: '妹'
-    };
     const rows = [];
     for (const rec of records) {
       const cellMap = new Map();
@@ -2203,8 +2214,7 @@ class RelationHelper extends obsidian.Plugin {
         const col = columnOf(rel.role);
         if (!cellMap.has(col)) cellMap.set(col, []);
         const list = cellMap.get(col);
-        const short = SHORT[rel.role];
-        const label = short ? `${rel.target}（${short}）` : rel.target;
+        const label = matrixLabel(rel.target, rel.role);
         if (!list.includes(label)) list.push(label);
       }
       let filled = 0;
@@ -2229,9 +2239,10 @@ class RelationHelper extends obsidian.Plugin {
       });
     }
     rows.sort((a, b) => (b.filled - a.filled) || (b.total - a.total) || a.name.localeCompare(b.name, 'zh'));
-    const table = [['人物', '身份', '职业', '年龄', ...columns, '关系数']];
+    const hasAge = rows.some((row) => row.age);
+    const table = [['人物', '身份', '职业', ...(hasAge ? ['年龄'] : []), ...columns, '关系数']];
     for (const row of rows) {
-      table.push([row.name, row.identity, row.job, row.age,
+      table.push([row.name, row.identity, row.job, ...(hasAge ? [row.age] : []),
         ...columns.map((role) => (row.cellMap.get(role) || []).join('、')), String(row.total)]);
     }
     const csv = '\ufeff' + table.map((r) => r.map((v) => {
@@ -2983,10 +2994,63 @@ class ReaderView extends obsidian.ItemView {
       await this.plugin.saveReaderResult(this.state.book, people, rels);
     });
 
+    // 关系矩阵作为主视图：一人一行、一类关系一列，和导出的 CSV 同一套规则。
+    const renderMatrix = () => {
+      const keptPeople = this.state.people.filter((p) => p.keep);
+      const keptRels = this.state.rels.filter((r) => r.keep);
+      if (!keptPeople.length || !keptRels.length) return;
+      el.createEl('h3', { text: '关系矩阵' });
+      el.createEl('p', { cls: 'reader-hint', text: '一人一行、一类关系一列；身份/职业/出生年在上面的「人物」表里改，这里跟着刷新。导出 CSV 是同一格式。' });
+      const colCount = new Map();
+      for (const r of keptRels) {
+        const col = matrixColumnOf(r.role);
+        colCount.set(col, (colCount.get(col) || 0) + 1);
+      }
+      const wanted = String(this.plugin.settings.matrixColumns || '')
+        .split(/[,，、\s]+/).map((s) => s.trim()).filter(Boolean).map(matrixColumnOf);
+      const cols = [];
+      for (const c of wanted) if (colCount.has(c) && !cols.includes(c)) cols.push(c);
+      const rest = Array.from(colCount.keys())
+        .filter((c) => !cols.includes(c))
+        .sort((a, b) => (colCount.get(b) - colCount.get(a)) || a.localeCompare(b, 'zh'));
+      cols.push(...rest);
+      const storyYear = Number(this.plugin.settings.storyYear) || 0;
+      const ageOf = (p) => {
+        const birth = Number(p.birth) || 0;
+        return birth && storyYear > birth ? (storyYear - birth) + ' 岁' : '';
+      };
+      const hasAge = keptPeople.some((p) => ageOf(p));
+      const mt = el.createEl('table');
+      const mh = mt.createEl('thead').createEl('tr');
+      for (const h of ['人物', '身份', '职业']) mh.createEl('th', { text: h });
+      if (hasAge) mh.createEl('th', { text: '年龄' });
+      for (const c of cols) mh.createEl('th', { text: c });
+      mh.createEl('th', { text: '关系数' });
+      const mb = mt.createEl('tbody');
+      for (const p of keptPeople) {
+        const cells = new Map();
+        for (const r of keptRels) {
+          if (r.from !== p.name) continue;
+          const col = matrixColumnOf(r.role);
+          if (!cells.has(col)) cells.set(col, []);
+          const label = matrixLabel(r.to, r.role);
+          if (!cells.get(col).includes(label)) cells.get(col).push(label);
+        }
+        const tr = mb.createEl('tr');
+        tr.createEl('td', { text: p.name });
+        tr.createEl('td', { text: p.identity || '' });
+        tr.createEl('td', { text: p.job || '' });
+        if (hasAge) tr.createEl('td', { text: ageOf(p) });
+        for (const c of cols) tr.createEl('td', { text: (cells.get(c) || []).join('、') });
+        tr.createEl('td', { text: String(Array.from(cells.values()).reduce((n, v) => n + v.length, 0)) });
+      }
+    };
+    renderMatrix();
+
     el.createEl('h3', { text: '人物（勾选保留，可直接改名）' });
     const pt = el.createEl('table');
     const ph = pt.createEl('thead').createEl('tr');
-    for (const h of ['序', '保留', '姓名', '出现次数', '操作']) ph.createEl('th', { text: h });
+    for (const h of ['序', '保留', '姓名', '身份', '职业', '出生年', '出现次数', '操作']) ph.createEl('th', { text: h });
     const pb = pt.createEl('tbody');
     this.state.people.forEach((p, i) => {
       const tr = pb.createEl('tr');
@@ -3008,6 +3072,16 @@ class ReaderView extends obsidian.ItemView {
           }
         }
       });
+      const mkField = (key, placeholder, type) => {
+        const cell = tr.createEl('td');
+        const input = cell.createEl('input', { type: type || 'text', cls: 'reader-input reader-input-sm' });
+        input.placeholder = placeholder;
+        input.value = p[key] == null ? '' : String(p[key]);
+        input.addEventListener('input', () => { p[key] = input.value.trim(); });
+      };
+      mkField('identity', '如 男主角');
+      mkField('job', '如 医生');
+      mkField('birth', '如 1980', 'number');
       tr.createEl('td', { text: String(p.count) });
       const del = tr.createEl('td').createEl('button', { cls: 'ca-btn', text: '删除' });
       del.addEventListener('click', () => {
