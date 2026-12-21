@@ -359,8 +359,12 @@ const DEFAULT_SETTINGS = {
   parseBody: true,
   colorByRole: true,
   showGroups: true,
+  showGroupLinkEdges: true,
   ageMode: '周岁',
   storyYear: 0,
+  canvasSliceYear: 0,
+  colorByStance: false,
+  aliasesJson: '',
   showAgeOnCanvas: false,
   timelineCanvasPath: '',
   relationsJson: '',
@@ -368,6 +372,24 @@ const DEFAULT_SETTINGS = {
   talkMin: 2,
   matrixColumns: ''
 };
+
+// 读者可选的团组关系键：前四个是常用态势，后面是知识库里已在用的措辞。
+// 只是按钮候选，不限制填写——读者可用自定义框写任何词。
+const GROUP_LINK_TERMS = ['友好', '协同', '敌对', '敌友交替', '交好', '纠葛', '同列', '姻亲', '同宗', '包含'];
+// 读者初筛与人物表最多保留的人数：其余人物不进入名单、关系、笔记与画布。
+const READER_MAX_PEOPLE = 20;
+
+// 团组关系在画布上的分色。Obsidian Canvas 的边只有 color 与 label，没有虚线/线型字段，
+// 因此用预设颜色区分态势（1 红、2 橙、4 绿、5 青、6 紫），并在文本标注里加态势标记。
+// 自定义词也按语义归类，不需要先加进 GROUP_LINK_TERMS。
+function groupLinkTone(role) {
+  const r = norm(role);
+  if (/敌对|对立|纠葛|冲突|争夺|仇|不和|宿怨|对抗/.test(r)) return { color: '1', mark: '对立' };
+  if (/敌友交替|亦敌亦友|反复|摇摆|时友时敌/.test(r)) return { color: '2', mark: '摇摆' };
+  if (/友好|协同|交好|同盟|结盟|合作|联手/.test(r)) return { color: '4', mark: '协作' };
+  if (/同列|同宗|姻亲|包含|同源|隶属|从属/.test(r)) return { color: '5', mark: '谱系' };
+  return { color: '6', mark: '其他' };
+}
 
 function norm(s) {
   return String(s == null ? '' : s).trim().replace(/[\[\]]/g, '');
@@ -486,6 +508,28 @@ function toYear(v) {
   return m ? Number(m[0]) : null;
 }
 
+// 关系的可选时间点：数字年份（1998 / 1998年）与章节（第14回 / 第3章）都可比较。
+// 两者不混比；无法解析的词只作文字显示，不参与时间过滤。
+function timePoint(v) {
+  const s = norm(v);
+  if (!s) return null;
+  const ch = s.match(/第\s*(\d+)\s*[回章节卷]/);
+  if (ch) return { kind: 'chapter', n: Number(ch[1]), text: s };
+  const y = s.match(/(-?\d{1,4})\s*年?/);
+  if (y) return { kind: 'year', n: Number(y[1]), text: s };
+  return { kind: 'text', n: null, text: s };
+}
+
+// 画布切片：没写 since/until 的关系一律保留（不知道何时有效，不该凭空丢）。
+function timeVisible(rel, point) {
+  if (!point || point.kind === 'text') return true;
+  const a = timePoint(rel.since);
+  const b = timePoint(rel.until);
+  if (a && a.kind === point.kind && a.n > point.n) return false;
+  if (b && b.kind === point.kind && b.n < point.n) return false;
+  return true;
+}
+
 function ageAt(birth, year, mode) {
   if (!birth || !year) return null;
   return year - birth + (mode === '虚岁' ? 1 : 0);
@@ -519,6 +563,81 @@ function matrixColumnOf(role) {
 function matrixLabel(target, role) {
   const short = MATRIX_SHORT[role];
   return short ? target + '（' + short + '）' : target;
+}
+
+// 读者页「人物 × 人物」矩阵的交叉格用词：把一对人物的双向称呼合成一个关系词，
+// 如 丈夫 + 妻子 → 夫妻，父亲 + 儿子 → 父子，姐姐 + 弟弟 → 姐弟；归不了的保留原词。
+function pairTermOf(roles) {
+  const set = new Set(roles || []);
+  const has = (...xs) => xs.some((x) => set.has(x));
+  if (has('丈夫', '妻子', '夫君', '夫人', '相公', '娘子', '老公', '老婆')) return '夫妻';
+  const father = has('父亲', '爸爸');
+  const mother = has('母亲', '妈妈');
+  const son = has('儿子', '养子', '继子');
+  const daughter = has('女儿', '养女', '继女');
+  if (father && son) return '父子';
+  if (father && daughter) return '父女';
+  if (mother && son) return '母子';
+  if (mother && daughter) return '母女';
+  const elderBro = has('哥哥', '兄');
+  const youngerBro = has('弟弟', '弟');
+  const elderSis = has('姐姐', '姊', '姐');
+  const youngerSis = has('妹妹', '妹');
+  if (elderSis && youngerBro) return '姐弟';
+  if (elderBro && youngerSis) return '兄妹';
+  if (elderBro && youngerBro) return '兄弟';
+  if (elderSis && youngerSis) return '姐妹';
+  if (has('祖父', '祖母', '外祖父', '外祖母', '爷爷', '奶奶', '外公', '外婆') && has('孙子', '孙女', '外孙', '外孙女')) return '祖孙';
+  if (has('姑母', '姑妈', '姑姑', '姑丈') && has('侄子', '侄女', '内侄', '内侄女', '侄')) return '姑侄';
+  if (has('姨母', '姨妈', '姨丈', '姨父') && has('外甥', '外甥女', '甥女', '甥')) return '姨甥';
+  if (has('舅父', '舅舅', '舅母', '舅妈') && has('外甥', '外甥女', '甥女', '甥')) return '舅甥';
+  if (has('伯父', '叔父', '叔叔', '大伯', '叔伯') && has('侄子', '侄女', '侄')) return '叔侄';
+  if (has('族叔', '族伯', '族侄', '族兄', '族弟', '族姐', '族妹', '族祖', '族孙')) return '族亲';
+  if (has('表哥', '表姐', '表弟', '表妹', '表兄', '表嫂', '表侄', '表姐')) return '表亲';
+  if (has('师父', '师傅', '老师', '导师', '徒弟', '学生', '弟子')) return '师徒';
+  if (has('主人', '主子', '丫鬟', '丫头', '小厮', '仆人', '奴才', '婢女', '家丁', '管家')) return '主仆';
+  if (has('恋人', '情人', '情侣', '未婚夫', '未婚妻', '相好')) return '恋人';
+  if (has('朋友', '好友', '友人', '至交', '知己')) return '朋友';
+  const uniq = [];
+  for (const r of roles || []) if (r && !uniq.includes(r)) uniq.push(r);
+  return uniq.join('/');
+}
+
+// 读者页矩阵的「亲疏 5 级」：5 最深 = 最亲，1 最浅 = 弱联系；未归类的词按 1 级。
+// 一格有多种关系时取最亲的那一级（如 夫妻 + 交谈 → 5 级）。
+const INTIMACY_LEVELS = {
+  5: ['夫妻', '未婚夫妻', '父子', '父女', '母子', '母女', '兄弟', '姐妹', '姐弟', '兄妹', '恋人', '双胞胎',
+    '丈夫', '妻子', '夫君', '夫人', '相公', '娘子', '老公', '老婆', '未婚夫', '未婚妻', '情侣', '情人', '相好',
+    '父亲', '爸爸', '母亲', '妈妈', '儿子', '养子', '继子', '女儿', '养女', '继女',
+    '哥哥', '兄', '弟弟', '弟', '姐姐', '姊', '姐', '妹妹', '妹'],
+  4: ['祖孙', '叔侄', '姑侄', '姨甥', '舅甥', '婆媳', '妯娌', '姑嫂', '叔嫂', '连襟', '养亲', '继亲',
+    '祖父', '祖母', '外祖父', '外祖母', '爷爷', '奶奶', '外公', '外婆', '孙子', '孙女', '外孙', '外孙女',
+    '叔父', '叔叔', '大伯', '伯父', '叔伯', '侄子', '侄女', '侄', '内侄', '内侄女',
+    '姑母', '姑妈', '姑姑', '姑丈', '姨母', '姨妈', '姨丈', '姨父', '舅父', '舅舅', '舅母', '舅妈',
+    '外甥', '外甥女', '甥女', '甥', '婆婆', '公公', '儿媳', '媳妇', '嫂子', '嫂'],
+  3: ['表亲', '族亲', '同族', '姻亲', '亲家',
+    '表哥', '表姐', '表弟', '表妹', '表兄', '表嫂', '表侄', '族叔', '族伯', '族侄', '族兄', '族弟', '族姐', '族妹', '族祖', '族孙'],
+  2: ['师徒', '朋友', '主仆', '同窗', '同学', '同僚', '邻居', '上下级', '雇佣', '主客',
+    '师父', '师傅', '老师', '导师', '徒弟', '学生', '弟子', '好友', '友人', '至交', '知己',
+    '主人', '主子', '丫鬟', '丫头', '小厮', '仆人', '奴才', '婢女', '家丁', '管家'],
+  1: ['交谈', '认识', '同乡', '同列', '同门', '有一面之缘']
+};
+const INTIMACY_HINTS = {
+  5: '5 级 · 最亲：夫妻、父子、父女、母子、母女、兄弟、姐妹、姐弟、兄妹、恋人',
+  4: '4 级 · 近亲：祖孙、叔侄、姑侄、姨甥、舅甥、婆媳、妯娌',
+  3: '3 级 · 远亲 / 姻亲：表亲、族亲、同族、姻亲、亲家',
+  2: '2 级 · 社会纽带：师徒、朋友、主仆、同学、同僚',
+  1: '1 级 · 弱联系：交谈、认识、同乡、同列（以及未归类的词）'
+};
+function intimacyLevelOf(term, roles) {
+  const parts = String(term || '').split(/[\/、]/).map((x) => x.trim()).filter(Boolean);
+  const list = parts.concat((roles || []).map((x) => String(x).trim()).filter(Boolean));
+  let best = 0;
+  for (let lv = 5; lv >= 1; lv--) {
+    const set = INTIMACY_LEVELS[lv];
+    if (list.some((x) => set.includes(x))) { best = lv; break; }
+  }
+  return best || 1;
 }
 
 // 读者模式的关系句式直接从词表里生成，自定义词表加的角色也能被抽出来。
@@ -696,6 +815,11 @@ class RelationHelper extends obsidian.Plugin {
       callback: () => this.exportRelationMatrixCsv()
     });
     this.addCommand({
+      id: 'export-address',
+      name: '人物关系：导出称呼表（CSV）',
+      callback: () => this.exportAddressCsv()
+    });
+    this.addCommand({
       id: 'reset-layout',
       name: '人物关系：复原自动布局',
       callback: () => this.resetLayout()
@@ -712,6 +836,13 @@ class RelationHelper extends obsidian.Plugin {
     }, 800);
     if (this.app.workspace.onLayoutReady) this.app.workspace.onLayoutReady(firstRun);
     else firstRun();
+  }
+
+  onunload() {
+    // 卸载时收掉自定义视图，避免禁用插件后残留空白面板。
+    for (const type of [VIEW_TYPE, AUTHOR_VIEW_TYPE, READER_VIEW_TYPE]) {
+      try { this.app.workspace.detachLeavesOfType(type); } catch (e) { /* 视图可能已关闭 */ }
+    }
   }
 
   async loadSettings() {
@@ -750,7 +881,13 @@ class RelationHelper extends obsidian.Plugin {
           target,
           role,
           reverse: norm(r.reverse || r.反向),
-          certainty: norm(r.certainty || r.确认度) || '确定'
+          certainty: norm(r.certainty || r.确认度) || '确定',
+          // 以下 5 个都是可选增强：不写就完全回到原来的「称呼 + 反向」模型。
+          since: norm(r.since || r.起始 || r.开始),
+          until: norm(r.until || r.终止 || r.结束),
+          cause: norm(r.cause || r.缘由 || r.原因),
+          stance: norm(r.stance || r.态势 || r.立场),
+          intensity: norm(r.intensity || r.weight || r.程度 || r.强度)
         });
       }
     }
@@ -774,6 +911,24 @@ class RelationHelper extends obsidian.Plugin {
       if (m) {
         out.push({ target: norm(m[1]), role: norm(m[2]), reverse: '', certainty: '确定', source: 'body' });
       }
+    }
+    return out;
+  }
+
+  // 称呼表：称呼属于「一端 × 情境」，不属于一对人物；与 230 条关系词表互不干涉。
+  // 同一段师徒关系可以有三种叫法，却只应有一条关系边。
+  parseAddress(file) {
+    const cache = this.app.metadataCache.getFileCache(file);
+    const fm = cache && cache.frontmatter;
+    const out = [];
+    if (!fm || !Array.isArray(fm.address)) return out;
+    for (const a of fm.address) {
+      if (!a || typeof a !== 'object') continue;
+      const by = norm(a.by || a.称呼方 || a.谁);
+      const to = norm(a.to || a.对象 || a.被称呼方);
+      const term = norm(a.term || a.称呼 || a.叫法);
+      const context = norm(a.context || a.情境 || a.场合);
+      if (by && to && term) out.push({ by, to, term, context, owner: file.basename });
     }
     return out;
   }
@@ -1098,7 +1253,9 @@ class RelationHelper extends obsidian.Plugin {
       for (const m of g.members) if (!parent.members.includes(m)) parent.members.push(m);
       g.parentName = g.parent;
     }
-    const result = { records, groups, groupLinks, genders, nameToFile };
+    const addresses = [];
+    for (const rec of records) addresses.push(...this.parseAddress(rec.file));
+    const result = { records, groups, groupLinks, genders, nameToFile, addresses };
     this._collectCache = { key: scopeKey, at: Date.now(), data: result };
     return result;
   }
@@ -1231,10 +1388,12 @@ class RelationHelper extends obsidian.Plugin {
   }
 
   async checkConsistency() {
-    const { records, groups, groupLinks, genders, nameToFile } = await this.collect();
+    const { records, groups, groupLinks, genders, nameToFile, addresses } = await this.collect();
     const byName = new Map();
     for (const rec of records) byName.set(rec.file.basename, rec);
     const issues = [];
+    const storyYear = Number(this.settings.storyYear) || 0;
+    let timedRels = 0;
     for (const rec of records) {
       for (const rel of rec.rels) {
         const target = byName.get(rel.target);
@@ -1242,17 +1401,38 @@ class RelationHelper extends obsidian.Plugin {
           issues.push({ level: 'error', who: rec.file.basename, text: `「${rel.role} → ${rel.target}」：目标笔记不存在` });
           continue;
         }
-        const back = target.rels.find((r) => r.target === rec.file.basename);
-        if (!back) {
+        // 同一对人物可以有多条不同类型的关系：只要有一条反向声明匹配就通过，
+        // 不能拿 find() 的第一条去判「称呼冲突」。
+        const backs = target.rels.filter((r) => r.target === rec.file.basename);
+        if (!backs.length) {
           issues.push({ level: 'warn', who: rec.file.basename, text: `「${rel.role} → ${rel.target}」：单向，${rel.target} 未声明反向` });
           continue;
         }
         const candidates = this.reverseCandidates(rel.role, genders.get(rec.file.basename));
-        if (candidates.length && !candidates.includes(back.role) && !(rel.reverse && back.role === rel.reverse)) {
-          issues.push({ level: 'error', who: rec.file.basename, text: `称呼冲突：你写「${rel.role} → ${rel.target}」，${rel.target} 写「${back.role} → ${rec.file.basename}」；应为 ${candidates.join(' / ')}` });
+        const matched = backs.filter((b) =>
+          !candidates.length || candidates.includes(b.role) || (rel.reverse && b.role === rel.reverse));
+        if (!matched.length) {
+          issues.push({ level: 'error', who: rec.file.basename, text: `称呼冲突：你写「${rel.role} → ${rel.target}」，${rel.target} 写「${backs.map((b) => b.role).join(' / ')}」；应为 ${candidates.join(' / ')}` });
+        }
+        if (backs.length > 1) {
+          issues.push({ level: 'info', who: rec.file.basename, text: `多重关系：与 ${rel.target} 之间有 ${backs.length} 条不同称呼的声明（${backs.map((b) => b.role).join('、')}），按类型并存` });
         }
         if (rel.certainty && rel.certainty !== '确定') {
           issues.push({ level: 'info', who: rec.file.basename, text: `「${rel.role} → ${rel.target}」：状态为 ${rel.certainty}` });
+        }
+        // 时间范围与缘由：只提醒、不修改笔记。
+        if (rel.since || rel.until || rel.cause) timedRels++;
+        const a = timePoint(rel.since);
+        const b = timePoint(rel.until);
+        if (a && b && a.kind === b.kind && a.kind !== 'text' && a.n > b.n) {
+          issues.push({ level: 'warn', who: rec.file.basename, text: `关系「${rel.role} → ${rel.target}」时间范围倒置：${a.text} 晚于 ${b.text}（仅提醒）` });
+        }
+        if (a && a.kind === 'year' && rec.age && rec.age.birth && a.n < rec.age.birth) {
+          issues.push({ level: 'warn', who: rec.file.basename, text: `关系「${rel.role} → ${rel.target}」起点 ${a.text} 早于 ${rec.file.basename} 的出生年 ${rec.age.birth}（仅提醒）` });
+        }
+        if (storyYear && (a || b) && !timeVisible(rel, { kind: 'year', n: storyYear })) {
+          const why = a && a.kind === 'year' && a.n > storyYear ? '尚未开始' : '已结束';
+          issues.push({ level: 'info', who: rec.file.basename, text: `按故事基准年 ${storyYear}，关系「${rel.role} → ${rel.target}」${why}` });
         }
       }
     }
@@ -1284,9 +1464,18 @@ class RelationHelper extends obsidian.Plugin {
     for (const l of groupLinks) {
       issues.push({ level: 'info', who: l.source, text: `团组关系：${l.from} —${l.role}→ ${l.to}` });
     }
+    // 称呼表独立于关系：同一条关系可以有多种叫法，这里只做存在性校验与展示。
+    for (const a of addresses || []) {
+      const missing = [a.by, a.to].filter((n) => !byName.has(n));
+      if (missing.length) {
+        issues.push({ level: 'warn', who: a.owner, text: `称呼「${a.term}」的人物笔记不存在：${missing.join('、')}` });
+        continue;
+      }
+      issues.push({ level: 'info', who: a.by, text: `称呼：${a.by} 称 ${a.to} 为「${a.term}」${a.context ? '（' + a.context + '）' : ''}` });
+    }
     issues.push(...this.ageIssues(records));
     const relCount = records.reduce((n, r) => n + r.rels.length, 0);
-    const summary = `扫描 ${records.length} 篇人物笔记、${relCount} 条关系、${groups.length} 个团组、${groupLinks.length} 条团组关系，发现 ${issues.length} 处待处理。`;
+    const summary = `扫描 ${records.length} 篇人物笔记、${relCount} 条关系（${timedRels} 条带时间/缘由）、${(addresses || []).length} 条称呼、${groups.length} 个团组、${groupLinks.length} 条团组关系，发现 ${issues.length} 处待处理。`;
     if (!records.length) {
       const folder = safePath(this.settings.folder);
       issues.unshift({
@@ -1592,6 +1781,46 @@ class RelationHelper extends obsidian.Plugin {
     return { canonical, counts: merged };
   }
 
+  // 别称映射：设置里的 JSON 对象 {"贾宝玉": ["宝玉", "怡红公子"]}。
+  // 只用于出场次数合并与关系抽取时的名字归一，不改写原文，读者看到的依据仍是原句。
+  buildAliasMap() {
+    const map = new Map();
+    const raw = String(this.settings.aliasesJson || '').trim();
+    if (!raw) return map;
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (e) { return map; }
+    if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') return map;
+    const pairs = [];
+    for (const main of Object.keys(parsed)) {
+      const key = norm(main);
+      if (!key) continue;
+      const list = (Array.isArray(parsed[main]) ? parsed[main] : [parsed[main]])
+        .map(norm).filter((a) => a && a !== key);
+      for (const a of list) pairs.push([a, key]);
+    }
+    // 长别称优先，避免「公子」先于「怡红公子」被占用。
+    pairs.sort((a, b) => b[0].length - a[0].length);
+    for (const [a, key] of pairs) if (!map.has(a)) map.set(a, key);
+    return map;
+  }
+
+  applyAliasCounts(raw, refined) {
+    const map = this.buildAliasMap();
+    if (!map.size) return 0;
+    let added = 0;
+    for (const [alias, main] of map) {
+      // 别称是主名的子串时（宝玉 ⊂ 贾宝玉），扣掉主名里已数过的部分，避免双计。
+      let n = raw.split(alias).length - 1;
+      if (main.includes(alias)) n -= raw.split(main).length - 1;
+      if (n <= 0) continue;
+      refined.counts.set(main, (refined.counts.get(main) || 0) + n);
+      refined.canonical.set(alias, main);
+      refined.counts.delete(alias);
+      added += n;
+    }
+    return added;
+  }
+
   extractFromText(text) {
     const raw = String(text || '');
     const namePattern = `(?:${COMPOUND_SURNAMES.join('|')}|[${SINGLE_SURNAMES}])[\\u4e00-\\u9fa5]{1,2}`;
@@ -1604,12 +1833,21 @@ class RelationHelper extends obsidian.Plugin {
       counts.set(name, (counts.get(name) || 0) + 1);
     }
     const refined = this.refineNames(counts);
+    // refineNames 会把「方才说」「许多道」这类三字串并回两字前缀，合并后要再过一次停用词，
+    // 否则「方才」「许多」会绕过 nameRe 阶段的过滤重新混进候选人物。
+    for (const name of Array.from(refined.counts.keys())) {
+      if (NAME_STOPWORDS.has(name)) refined.counts.delete(name);
+    }
     // 两字候选里以虚词/处所字收尾的，基本不是人名（白了/余岁/秦国/秦宫）。
     for (const name of Array.from(refined.counts.keys())) {
       if (name.length === 2 && /[了着是呢吧啊呀岁国宫城]$/.test(name)) {
         refined.counts.delete(name);
       }
     }
+    // 别称合并：把「宝玉」等叫法的出现次数并到主名上，并让关系抽取能把别名归一到主名。
+    // 有别称表担保的主名不再受下面的「姓名语境」过滤，否则原文只写别名时主名会被误删。
+    const aliasProtected = new Set(this.buildAliasMap().values());
+    this.applyAliasCounts(raw, refined);
     // 姓名语境：只保留至少一次出现在「说/道/问/：」等语境里的候选。
     // 这一条能一次性滤掉「许多/于你/任务/高台上」这类常用词，代价是极少提及的配角会被误杀。
     const CTX = '说道问答曰笑看听闻见望叫喊喝叹怒惊命令率拜退进来去回走出入站坐唱哭';
@@ -1638,7 +1876,7 @@ class RelationHelper extends obsidian.Plugin {
       relNames.add(mm[1]); relNames.add(mm[2]);
     }
     for (const name of Array.from(refined.counts.keys())) {
-      if (relNames.has(name)) continue;
+      if (relNames.has(name) || aliasProtected.has(name)) continue;
       if (!inNameContext(name)) refined.counts.delete(name);
     }
 
@@ -1662,14 +1900,24 @@ class RelationHelper extends obsidian.Plugin {
     for (const r of rawRels) addRel(r.from, r.role, r.to, r.evidence);
 
     const sentences = raw.split(/[。！？!?；;\n]+/).filter((s) => s.trim().length > 3);
-    const top = Array.from(refined.counts.keys()).sort((a, b) => refined.counts.get(b) - refined.counts.get(a)).slice(0, 24);
+    const top = Array.from(refined.counts.keys()).sort((a, b) => refined.counts.get(b) - refined.counts.get(a)).slice(0, READER_MAX_PEOPLE);
     // 「交谈」按共现次数累计：只出现一次的对话对不连边，否则整张图会变成毛线团。
+    // 别称也要参与共现判断：原文写的是「宝玉」「凤姐」，主名「贾宝玉」「王熙凤」正文里很少出现；
+    // 句子上限从 300 提到 6000，否则长篇只能看到开头的几句。
+    const aliasMap = this.buildAliasMap();
+    const variantsOf = new Map();
+    for (const name of top) variantsOf.set(name, [name]);
+    for (const [alias, main] of aliasMap) {
+      if (variantsOf.has(main)) variantsOf.get(main).push(alias);
+    }
     const talkCount = new Map();
     const talkSentence = new Map();
-    for (const s of sentences.slice(0, 300)) {
+    for (const s of sentences.slice(0, 6000)) {
       if (!/[说道问告诉遇见看见]/.test(s)) continue;
       const found = [];
-      for (const n of top) if (s.includes(n)) found.push(n);
+      for (const n of top) {
+        if (variantsOf.get(n).some((v) => s.includes(v))) found.push(n);
+      }
       if (found.length < 2) continue;
       const key = found[0] + '>' + found[1];
       talkCount.set(key, (talkCount.get(key) || 0) + 1);
@@ -1692,7 +1940,7 @@ class RelationHelper extends obsidian.Plugin {
     const people = Array.from(refined.counts.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count)
-      .slice(0, 30);
+      .slice(0, READER_MAX_PEOPLE);
     const reminders = this.extractAgeReminders(raw);
     // 英文小说的基础初筛结果与中文结果合并；中文逻辑保持原样，不受影响。
     const en = this.extractEnglish(raw);
@@ -1703,10 +1951,13 @@ class RelationHelper extends obsidian.Plugin {
     const mergedPeople = Array.from(peopleMap.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count)
-      .slice(0, 30);
+      .slice(0, READER_MAX_PEOPLE);
+    // 只保留名单内 20 人之间的关系：第 21 名之后的人物及其关系一律不计入。
+    const allowNames = new Set(mergedPeople.map((p) => p.name));
     const mergedRels = [];
     const mergedSeen = new Set();
     for (const r of rels.concat(en.rels)) {
+      if (!allowNames.has(r.from) || !allowNames.has(r.to)) continue;
       const key = `${r.from}|${r.role}|${r.to}`;
       if (mergedSeen.has(key)) continue;
       mergedSeen.add(key);
@@ -1761,7 +2012,7 @@ class RelationHelper extends obsidian.Plugin {
       .filter(([name, n]) => n >= 2 || keep.has(name))
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count)
-      .slice(0, 30);
+      .slice(0, READER_MAX_PEOPLE);
     return { people, rels };
   }
 
@@ -1813,7 +2064,7 @@ class RelationHelper extends obsidian.Plugin {
     }
   }
 
-  async saveReaderResult(book, people, rels) {
+  async saveReaderResult(book, people, rels, groups, groupLinks) {
     const safe = safeFileName(book) || '未命名小说';
     const base = safePath(this.settings.readerFolder) || '人物关系助手/读者分析';
     await this.ensureFolder(base);
@@ -1833,6 +2084,25 @@ class RelationHelper extends obsidian.Plugin {
         if (!byPerson.get(r.to).includes(backLine)) byPerson.get(r.to).push(backLine);
       }
     }
+    // 团组关系可选：只在读者启用并提供时写入。groups 写进第一篇人物笔记的 frontmatter，
+    // 之后作者工具的检查一致性、补全、再出图都能读到；成员不足 2 的团组不写入
+    //（parseGroupsFrontmatter 会跳过），但画布仍由 extraGroups 直接注入。
+    const extraGroups = (Array.isArray(groups) ? groups : []).map((g) => ({
+      name: norm(g.name),
+      members: (g.members || []).map(norm).filter(Boolean),
+      links: (g.links || []).map((l) => ({ target: norm(l.target), role: norm(l.role) }))
+        .filter((l) => l.target && l.role)
+    })).filter((g) => g.name);
+    const declared = extraGroups.filter((g) => g.members.length >= 2);
+    const groupsYaml = declared.length ? 'groups:\n' + declared.map((g) => {
+      const rows = ['  - type: 团组', '    name: ' + g.name, '    members: [' + g.members.join(', ') + ']'];
+      if (g.links.length) {
+        rows.push('    links:');
+        for (const l of g.links) rows.push('      - target: ' + l.target, '        role: ' + l.role);
+      }
+      return rows.join('\n');
+    }).join('\n') + '\n' : '';
+
     let written = 0;
     for (const p of people) {
       const fileBase = safeFileName(p.name);
@@ -1844,7 +2114,15 @@ class RelationHelper extends obsidian.Plugin {
       if (p.identity) fmLines.push('identity: ' + p.identity);
       if (p.job) fmLines.push('job: ' + p.job);
       if (p.birth) fmLines.push('birth: ' + p.birth);
-      const front = fmLines.length ? '---\n' + fmLines.join('\n') + '\n---\n\n' : '';
+      // 出现次数 >1 的关系把强度写进 frontmatter，作者模式的矩阵与 CSV 才能读到；
+      // 正文仍保留同样的声明，collect() 按「称呼 > 对象」去重，frontmatter 优先。
+      const strong = rels.filter((r) => r.from === p.name && Number(r.weight) > 1);
+      const relYaml = strong.length ? 'relations:\n' + strong.map((r) =>
+        ['  - target: ' + r.to, '    role: ' + r.role, '    intensity: ' + Number(r.weight)].join('\n')
+      ).join('\n') + '\n' : '';
+      const fmText = fmLines.join('\n') + (fmLines.length ? '\n' : '')
+        + relYaml + (written === 0 ? groupsYaml : '');
+      const front = fmText ? '---\n' + fmText + '---\n\n' : '';
       const content = `${front}从小说《${safe}》初筛并经读者确认的人物关系。\n\n## 关系\n${body}`;
       const target = folder + '/' + fileBase + '.md';
       if (this.app.vault.getAbstractFileByPath(target)) continue;
@@ -1854,16 +2132,21 @@ class RelationHelper extends obsidian.Plugin {
 
     const oldFolder = this.settings.folder;
     const oldCanvas = this.settings.canvasPath;
+    const oldSlice = this.settings.canvasSliceYear;
     try {
       this.settings.folder = folder;
       this.settings.canvasPath = folder + '/人物关系.canvas';
-      await this.buildCanvas({ includeAll: true });
+      // 读者首次生成给全量图；切片是设置里手动出图的选项，别让结果文件夹缺主画布。
+      this.settings.canvasSliceYear = 0;
+      await this.buildCanvas({ includeAll: true, extraGroups });
     } finally {
       this.settings.folder = oldFolder;
       this.settings.canvasPath = oldCanvas;
+      this.settings.canvasSliceYear = oldSlice;
       await this.saveSettings();
     }
-    new obsidian.Notice(`已生成：${written} 个人物笔记 + 关系画布 → ${folder}。年龄与时间事件仅提醒，未写入。`);
+    const glNote = Array.isArray(groupLinks) && groupLinks.length ? `，含 ${groupLinks.length} 条团组关系` : '';
+    new obsidian.Notice(`已生成：${written} 个人物笔记 + 关系画布${glNote} → ${folder}。年龄与时间事件仅提醒，未写入。`);
     return folder;
   }
 
@@ -1891,7 +2174,29 @@ class RelationHelper extends obsidian.Plugin {
   }
 
   async buildCanvas(opts) {
-    const { records, groups, nameToFile } = await this.collect();
+    const collected = await this.collect();
+    const records = collected.records;
+    const nameToFile = collected.nameToFile;
+    let groups = collected.groups;
+    // 新建笔记的 metadataCache 可能尚未索引，读者刚选的团组直接注入，避免当场画布漏掉。
+    if (opts && Array.isArray(opts.extraGroups) && opts.extraGroups.length) {
+      const byName = new Map(groups.map((g) => [g.name, g]));
+      for (const g of opts.extraGroups) {
+        const ex = byName.get(g.name);
+        if (ex) {
+          for (const l of g.links) {
+            if (!ex.links.some((x) => x.target === l.target && x.role === l.role)) ex.links.push(l);
+          }
+        } else {
+          const ng = {
+            type: '团组', name: g.name, members: g.members || [],
+            leader: '', parent: '', links: g.links || [], source: 'derived'
+          };
+          groups.push(ng);
+          byName.set(g.name, ng);
+        }
+      }
+    }
     const personNames = new Set();
     if (opts && opts.includeAll) {
       for (const rec of records) personNames.add(rec.file.basename);
@@ -1915,8 +2220,25 @@ class RelationHelper extends obsidian.Plugin {
       return;
     }
 
-    // 重新生成时保留用户在 Canvas 里拖过的位置：按文件路径匹配旧节点。
-    const canvasPathEarly = safePath(this.settings.canvasPath) || '人物关系.canvas';
+    // 画布切片：设置里填年份或「第N回」时，只画当时有效的关系，并另存一份画布，
+    // 不覆盖全量图。没写 since/until 的关系一律保留。
+    const sp = this.settings.canvasSliceYear ? timePoint(this.settings.canvasSliceYear) : null;
+    const slicePoint = sp && sp.kind !== 'text' ? sp : null;
+    const basePath = safePath(this.settings.canvasPath) || '人物关系.canvas';
+    const sliceTag = slicePoint ? (slicePoint.kind === 'year' ? `${slicePoint.n}年` : `第${slicePoint.n}回`) : '';
+    const canvasPathEarly = sliceTag ? basePath.replace(/\.canvas$/i, `-${sliceTag}.canvas`) : basePath;
+    if (slicePoint && !(opts && opts.includeAll)) {
+      const visible = new Set();
+      for (const rec of records) {
+        for (const rel of rec.rels) {
+          if (!timeVisible(rel, slicePoint) || !nameToFile.has(rel.target)) continue;
+          visible.add(rec.file.basename);
+          visible.add(rel.target);
+        }
+      }
+      for (const n of Array.from(personNames)) if (!visible.has(n)) personNames.delete(n);
+    }
+    // 重新生成时保留用户在 Canvas 里拖过的位置：按文件路径匹配旧节点（切片图读切片图）。
     const priorPositions = (opts && opts.fresh)
       ? new Map()
       : await this.readCanvasPositions(canvasPathEarly);
@@ -1968,6 +2290,7 @@ class RelationHelper extends obsidian.Plugin {
       for (const rel of rec.rels) {
         const to = idOf.get(rel.target);
         if (!to) continue;
+        if (slicePoint && !timeVisible(rel, slicePoint)) continue;
         edges.push({
           id: 'e' + (edges.length + 1),
           fromNode: from,
@@ -1975,7 +2298,9 @@ class RelationHelper extends obsidian.Plugin {
           fromSide: 'bottom',
           toSide: 'top',
           label: rel.role,
-          color: this.settings.colorByRole ? this.colorFor(rel.role) : undefined
+          color: (this.settings.colorByStance && rel.stance)
+            ? groupLinkTone(rel.stance).color
+            : (this.settings.colorByRole ? this.colorFor(rel.role) : undefined)
         });
       }
     }
@@ -2013,12 +2338,28 @@ class RelationHelper extends obsidian.Plugin {
     const nameById = new Map();
     for (const [name, id] of idOf) nameById.set(id, name);
     if (!priorPositions.size) {
-      const laid = this.layoutForce(order, edges
+      const linkPairs = edges
         .map((e) => ({ from: nameById.get(e.fromNode), to: nameById.get(e.toNode) }))
-        .filter((e) => e.from && e.to));
+        .filter((e) => e.from && e.to);
+      // 孤立人物（没有任何连线）不进力导向：斥力会把它们推到几千像素之外，整张画布被撑得巨大。
+      // 有连线的人物照旧力导向；孤立人物统一排在主图下方，5 列一行。
+      const linked = new Set();
+      for (const e of linkPairs) { linked.add(e.from); linked.add(e.to); }
+      const linkedOrder = order.filter((name) => linked.has(name));
+      const laid = linkedOrder.length ? this.layoutForce(linkedOrder, linkPairs) : new Map();
+      const anchor = [];
       for (const n of nodes) {
         const p = laid.get(nameById.get(n.id));
-        if (p) { n.x = p.x; n.y = p.y; }
+        if (p) { n.x = p.x; n.y = p.y; anchor.push(n); }
+      }
+      const loose = nodes.filter((n) => !laid.has(nameById.get(n.id)));
+      if (loose.length) {
+        const baseX = anchor.length ? Math.min.apply(null, anchor.map((n) => n.x)) : 0;
+        const baseY = anchor.length ? Math.max.apply(null, anchor.map((n) => n.y + n.height)) + 120 : 0;
+        loose.forEach((n, i) => {
+          n.x = baseX + (i % 5) * 280;
+          n.y = baseY + Math.floor(i / 5) * 150;
+        });
       }
       for (let i = 0; i < ageNotes.length; i++) {
         const nd = nodes.find((x) => nameById.get(x.id) === ageNoteFor[i]);
@@ -2089,11 +2430,38 @@ class RelationHelper extends obsidian.Plugin {
       }
     }
     const allNodes = groupNodes.concat(nodes, ageNotes);
+    // 团组关系连线：两端都有团组框才画；缺一端时仍只落在下面的文本标注里。
+    // 放在力导向布局之后 push，团组连线不会反过来扰动人物卡片的位置。
+    if (this.settings.showGroups && this.settings.showGroupLinkEdges && groupNodes.length) {
+      const groupIdOf = new Map(groupNodes.map((n) => [n.label, n.id]));
+      const linkSeen = new Set();
+      for (const g of groups) {
+        const fromId = groupIdOf.get(norm(g.name));
+        if (!fromId) continue;
+        for (const l of g.links) {
+          const toId = groupIdOf.get(norm(l.target));
+          if (!toId || toId === fromId) continue;
+          const role = norm(l.role);
+          const key = fromId + '|' + role + '|' + toId;
+          if (linkSeen.has(key)) continue;
+          linkSeen.add(key);
+          edges.push({
+            id: 'ge' + (edges.length + 1),
+            fromNode: fromId,
+            toNode: toId,
+            fromSide: 'right',
+            toSide: 'left',
+            label: role,
+            color: groupLinkTone(role).color
+          });
+        }
+      }
+    }
     if (this.settings.showGroups) {
       const notes = [];
       for (const g of groups) {
-        for (const l of g.links) notes.push(`${g.name} —${l.role}→ ${l.target}`);
-        if (g.parentName) notes.push(`${g.name} —隶属→ ${g.parentName}`);
+        for (const l of g.links) notes.push(`[${groupLinkTone(l.role).mark}] ${g.name} —${l.role}→ ${l.target}`);
+        if (g.parentName) notes.push(`[谱系] ${g.name} —隶属→ ${g.parentName}`);
       }
       if (notes.length) {
         allNodes.push({
@@ -2126,7 +2494,7 @@ class RelationHelper extends obsidian.Plugin {
     const data = JSON.stringify({ nodes: allNodes, edges }, null, 2);
     if (existing) await this.app.vault.modify(existing, data);
     else await this.app.vault.create(path, data);
-    new obsidian.Notice(`已刷新画布：${personNames.size} 个人物 / ${edges.length} 条关系 / ${groupNodes.length} 个团组 → ${path}`);
+    new obsidian.Notice(`已刷新画布：${personNames.size} 个人物 / ${edges.length} 条关系 / ${groupNodes.length} 个团组 → ${path}${sliceTag ? '（' + sliceTag + '切片）' : ''}`);
     const leaf = this.app.workspace.getLeaf(true);
     const opened = this.app.vault.getAbstractFileByPath(path);
     if (opened && leaf) await leaf.openFile(opened);
@@ -2215,7 +2583,9 @@ class RelationHelper extends obsidian.Plugin {
         if (!cellMap.has(col)) cellMap.set(col, []);
         const list = cellMap.get(col);
         const label = matrixLabel(rel.target, rel.role);
-        if (!list.includes(label)) list.push(label);
+        // 可选「程度/强度」：读者初筛的出现次数或手写 intensity，写在称呼后面，不新增列。
+        const tag = rel.intensity ? `${label}（${rel.intensity}）` : label;
+        if (!list.includes(tag)) list.push(tag);
       }
       let filled = 0;
       let total = 0;
@@ -2260,11 +2630,16 @@ class RelationHelper extends obsidian.Plugin {
 
   async exportRelationsCsv() {
     const { records } = await this.collect();
-    const rows = [['人物', '称呼', '对象', '状态']];
+    // 可选字段按需加列：一条都没写时导出的 CSV 与旧版逐列一致。
+    const fields = { '程度': 'intensity', '起始': 'since', '终止': 'until', '缘由': 'cause', '态势': 'stance' };
+    const active = Object.keys(fields).filter((label) =>
+      records.some((rec) => rec.rels.some((r) => r[fields[label]])));
+    const rows = [['人物', '称呼', '对象', '状态', ...active]];
     let count = 0;
     for (const rec of records) {
       for (const rel of rec.rels) {
-        rows.push([rec.file.basename, rel.role, rel.target, rel.certainty || '确定']);
+        rows.push([rec.file.basename, rel.role, rel.target, rel.certainty || '确定',
+          ...active.map((label) => rel[fields[label]] || '')]);
         count++;
       }
     }
@@ -2280,6 +2655,28 @@ class RelationHelper extends obsidian.Plugin {
     if (existing) await this.app.vault.modify(existing, csv);
     else await this.app.vault.create(path, csv);
     new obsidian.Notice(`已导出 CSV：${count} 条关系 → ${path}`);
+  }
+
+  // 称呼表单独导出：称呼属于「一端 × 情境」，与关系边不是同一张表。
+  async exportAddressCsv() {
+    const { addresses } = await this.collect();
+    if (!addresses.length) {
+      new obsidian.Notice('没有找到称呼表（人物笔记 frontmatter 的 address 字段）');
+      return;
+    }
+    const rows = [['称呼方', '对象', '称呼', '情境', '所在笔记']];
+    for (const a of addresses) rows.push([a.by, a.to, a.term, a.context, a.owner]);
+    const csv = '\ufeff' + rows.map((r) => r.map((v) => {
+      const s = String(v == null ? '' : v);
+      return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }).join(',')).join('\r\n') + '\r\n';
+    const folder = '人物关系助手/导出';
+    await this.ensureFolder(folder);
+    const path = folder + '/称呼表.csv';
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    if (existing) await this.app.vault.modify(existing, csv);
+    else await this.app.vault.create(path, csv);
+    new obsidian.Notice(`已导出称呼表：${addresses.length} 条 → ${path}`);
   }
 
   async resetLayout() {
@@ -2351,6 +2748,29 @@ class RelationHelper extends obsidian.Plugin {
         pos[i].x += (disp[i].x / len) * Math.min(len, temp);
         pos[i].y += (disp[i].y / len) * Math.min(len, temp);
       }
+    }
+    // 力导向把人物当质点算，画布卡片实际是 240×90：密集人物会叠在一起看不清。
+    // 迭代做矩形排斥，把重叠的卡片沿位移较小的轴推开，直到互不重叠（带 36×30 间距）。
+    const cardW = 240, cardH = 90, gapX = 36, gapY = 30;
+    for (let iter = 0; iter < 80; iter++) {
+      let moved = false;
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const a = pos[i], b = pos[j];
+          const ox = Math.min(a.x + cardW + gapX, b.x + cardW + gapX) - Math.max(a.x, b.x);
+          const oy = Math.min(a.y + cardH + gapY, b.y + cardH + gapY) - Math.max(a.y, b.y);
+          if (ox <= 0 || oy <= 0) continue;
+          moved = true;
+          if (ox < oy) {
+            const s = ox / 2 + 0.01;
+            if (a.x + cardW / 2 <= b.x + cardW / 2) { a.x -= s; b.x += s; } else { a.x += s; b.x -= s; }
+          } else {
+            const s = oy / 2 + 0.01;
+            if (a.y + cardH / 2 <= b.y + cardH / 2) { a.y -= s; b.y += s; } else { a.y += s; b.y -= s; }
+          }
+        }
+      }
+      if (!moved) break;
     }
     const minX = Math.min.apply(null, pos.map((p) => p.x));
     const minY = Math.min.apply(null, pos.map((p) => p.y));
@@ -2877,7 +3297,10 @@ class ReaderView extends obsidian.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
-    this.state = { book: '', text: '', people: [], rels: [], reminders: [] };
+    this.state = {
+      book: '', text: '', people: [], rels: [], reminders: [],
+      groups: [], groupLinks: [], groupLinksOn: false
+    };
   }
   getViewType() { return READER_VIEW_TYPE; }
   getDisplayText() { return '读者 · 小说关系图'; }
@@ -2909,6 +3332,8 @@ class ReaderView extends obsidian.ItemView {
     this.state.people = result.people.map((p) => Object.assign({}, p, { keep: true }));
     this.state.rels = result.rels.map((r) => Object.assign({}, r, { keep: true }));
     this.state.reminders = result.reminders || [];
+    this.state.groups = [];
+    this.state.groupLinks = [];
     await this.refresh();
   }
 
@@ -2950,7 +3375,10 @@ class ReaderView extends obsidian.ItemView {
     const bar = el.createEl('div', { cls: 'ca-row' });
     const clearAll = bar.createEl('button', { cls: 'ca-btn', text: '清除本次载入' });
     clearAll.addEventListener('click', async () => {
-      this.state = { book: '', text: '', people: [], rels: [], reminders: [] };
+      this.state = {
+      book: '', text: '', people: [], rels: [], reminders: [],
+      groups: [], groupLinks: [], groupLinksOn: false
+    };
       await this.refresh();
     });
     const reRun = bar.createEl('button', { cls: 'ca-btn', text: '重新初筛' });
@@ -2963,17 +3391,21 @@ class ReaderView extends obsidian.ItemView {
     });
     const addP = bar.createEl('button', { cls: 'ca-btn', text: '添加人物' });
     addP.addEventListener('click', () => {
+      if (this.state.people.length >= READER_MAX_PEOPLE) {
+        new obsidian.Notice(`最多 ${READER_MAX_PEOPLE} 个人物，其余不计入；可先删除或取消勾选再添加`);
+        return;
+      }
       this.state.people.push({ name: '新人物', count: 1, keep: true });
-      this.refresh();
+      redrawAll();
     });
     const addR = bar.createEl('button', { cls: 'ca-btn', text: '添加关系' });
     addR.addEventListener('click', () => {
-      const names = this.state.people.map((p) => p.name);
+      const names = keptNames();
       this.state.rels.push({
         from: names[0] || '', role: '朋友', to: names[1] || names[0] || '',
         evidence: '手动添加', keep: true
       });
-      this.refresh();
+      redrawAll();
     });
     const save = bar.createEl('button', { cls: 'ca-btn', text: '生成关系图' });
     save.addEventListener('click', async () => {
@@ -2985,149 +3417,425 @@ class ReaderView extends obsidian.ItemView {
         seen.add(name);
         people.push({ name, count: p.count });
       }
-      const rels = this.state.rels.filter((r) => r.keep && norm(r.from) && norm(r.to) && norm(r.role))
+      const peopleNames = new Set(people.map((p) => p.name));
+      const rels = this.state.rels
+        .filter((r) => r.keep && norm(r.from) && norm(r.to) && norm(r.role)
+          && peopleNames.has(norm(r.from)) && peopleNames.has(norm(r.to)))
         .map((r) => ({ from: norm(r.from), role: norm(r.role), to: norm(r.to) }));
       if (!people.length) {
         new obsidian.Notice('至少保留一个人物');
         return;
       }
-      await this.plugin.saveReaderResult(this.state.book, people, rels);
-    });
-
-    // 关系矩阵作为主视图：一人一行、一类关系一列，和导出的 CSV 同一套规则。
-    const renderMatrix = () => {
-      const keptPeople = this.state.people.filter((p) => p.keep);
-      const keptRels = this.state.rels.filter((r) => r.keep);
-      if (!keptPeople.length || !keptRels.length) return;
-      el.createEl('h3', { text: '关系矩阵' });
-      el.createEl('p', { cls: 'reader-hint', text: '一人一行、一类关系一列；身份/职业/出生年在上面的「人物」表里改，这里跟着刷新。导出 CSV 是同一格式。' });
-      const colCount = new Map();
-      for (const r of keptRels) {
-        const col = matrixColumnOf(r.role);
-        colCount.set(col, (colCount.get(col) || 0) + 1);
-      }
-      const wanted = String(this.plugin.settings.matrixColumns || '')
-        .split(/[,，、\s]+/).map((s) => s.trim()).filter(Boolean).map(matrixColumnOf);
-      const cols = [];
-      for (const c of wanted) if (colCount.has(c) && !cols.includes(c)) cols.push(c);
-      const rest = Array.from(colCount.keys())
-        .filter((c) => !cols.includes(c))
-        .sort((a, b) => (colCount.get(b) - colCount.get(a)) || a.localeCompare(b, 'zh'));
-      cols.push(...rest);
-      const storyYear = Number(this.plugin.settings.storyYear) || 0;
-      const ageOf = (p) => {
-        const birth = Number(p.birth) || 0;
-        return birth && storyYear > birth ? (storyYear - birth) + ' 岁' : '';
-      };
-      const hasAge = keptPeople.some((p) => ageOf(p));
-      const mt = el.createEl('table');
-      const mh = mt.createEl('thead').createEl('tr');
-      for (const h of ['人物', '身份', '职业']) mh.createEl('th', { text: h });
-      if (hasAge) mh.createEl('th', { text: '年龄' });
-      for (const c of cols) mh.createEl('th', { text: c });
-      mh.createEl('th', { text: '关系数' });
-      const mb = mt.createEl('tbody');
-      for (const p of keptPeople) {
-        const cells = new Map();
-        for (const r of keptRels) {
-          if (r.from !== p.name) continue;
-          const col = matrixColumnOf(r.role);
-          if (!cells.has(col)) cells.set(col, []);
-          const label = matrixLabel(r.to, r.role);
-          if (!cells.get(col).includes(label)) cells.get(col).push(label);
-        }
-        const tr = mb.createEl('tr');
-        tr.createEl('td', { text: p.name });
-        tr.createEl('td', { text: p.identity || '' });
-        tr.createEl('td', { text: p.job || '' });
-        if (hasAge) tr.createEl('td', { text: ageOf(p) });
-        for (const c of cols) tr.createEl('td', { text: (cells.get(c) || []).join('、') });
-        tr.createEl('td', { text: String(Array.from(cells.values()).reduce((n, v) => n + v.length, 0)) });
-      }
-    };
-    renderMatrix();
-
-    el.createEl('h3', { text: '人物（勾选保留，可直接改名）' });
-    const pt = el.createEl('table');
-    const ph = pt.createEl('thead').createEl('tr');
-    for (const h of ['序', '保留', '姓名', '身份', '职业', '出生年', '出现次数', '操作']) ph.createEl('th', { text: h });
-    const pb = pt.createEl('tbody');
-    this.state.people.forEach((p, i) => {
-      const tr = pb.createEl('tr');
-      tr.createEl('td', { text: String(i + 1), cls: 'reader-rank' });
-      const cb = tr.createEl('td').createEl('input', { type: 'checkbox' });
-      cb.checked = p.keep;
-      cb.addEventListener('change', () => { p.keep = cb.checked; });
-      const nameCell = tr.createEl('td');
-      const inp = nameCell.createEl('input', { type: 'text', cls: 'reader-input' });
-      inp.value = p.name;
-      inp.addEventListener('input', () => {
-        const old = p.name;
-        const next = norm(inp.value);
-        p.name = next;
-        if (old !== next) {
-          for (const r of this.state.rels) {
-            if (r.from === old) r.from = next;
-            if (r.to === old) r.to = next;
+      const gl = this.state.groupLinksOn
+        ? this.state.groupLinks
+          .filter((l) => l.keep && norm(l.from) && norm(l.to) && norm(l.role))
+          .map((l) => ({ from: norm(l.from), role: norm(l.role), to: norm(l.to) }))
+        : [];
+      const gmap = new Map();
+      if (this.state.groupLinksOn) {
+        for (const g of this.state.groups || []) {
+          const name = norm(g.name);
+          if (name && !gmap.has(name)) {
+            gmap.set(name, { name, members: (g.members || []).map(norm).filter(Boolean), links: [] });
           }
         }
-      });
-      const mkField = (key, placeholder, type) => {
-        const cell = tr.createEl('td');
-        const input = cell.createEl('input', { type: type || 'text', cls: 'reader-input reader-input-sm' });
-        input.placeholder = placeholder;
-        input.value = p[key] == null ? '' : String(p[key]);
-        input.addEventListener('input', () => { p[key] = input.value.trim(); });
-      };
-      mkField('identity', '如 男主角');
-      mkField('job', '如 医生');
-      mkField('birth', '如 1980', 'number');
-      tr.createEl('td', { text: String(p.count) });
-      const del = tr.createEl('td').createEl('button', { cls: 'ca-btn', text: '删除' });
-      del.addEventListener('click', () => {
-        const old = p.name;
-        this.state.people.splice(i, 1);
-        this.state.rels = this.state.rels.filter((r) => r.from !== old && r.to !== old);
-        this.refresh();
-      });
+        for (const l of gl) {
+          if (!gmap.has(l.from)) gmap.set(l.from, { name: l.from, members: [], links: [] });
+          gmap.get(l.from).links.push({ target: l.to, role: l.role });
+        }
+      }
+      await this.plugin.saveReaderResult(this.state.book, people, rels, Array.from(gmap.values()), gl);
     });
 
-    el.createEl('h3', { text: '关系（勾选保留，可改称呼与两端人物）' });
-    const rt = el.createEl('table');
-    const rh = rt.createEl('thead').createEl('tr');
-    for (const h of ['保留', '从', '称呼', '到', '次数', '依据', '操作']) rh.createEl('th', { text: h });
-    const rb = rt.createEl('tbody');
-    const names = this.state.people.map((p) => p.name);
-    this.state.rels.forEach((r, i) => {
-      const tr = rb.createEl('tr');
-      const cb = tr.createEl('td').createEl('input', { type: 'checkbox' });
-      cb.checked = r.keep;
-      cb.addEventListener('change', () => { r.keep = cb.checked; });
-      const mkSelect = (value, field) => {
-        const cell = tr.createEl('td');
-        const sel = cell.createEl('select');
-        for (const n of names) {
-          const opt = sel.createEl('option', { text: n });
-          opt.value = n;
-          if (n === value) opt.selected = true;
-        }
-        sel.addEventListener('change', () => { r[field] = sel.value; });
-        return sel;
-      };
-      mkSelect(r.from, 'from');
-      const roleCell = tr.createEl('td');
-      const roleInp = roleCell.createEl('input', { type: 'text', cls: 'reader-input' });
-      roleInp.value = r.role;
-      roleInp.addEventListener('input', () => { r.role = roleInp.value; });
-      mkSelect(r.to, 'to');
-      tr.createEl('td', { text: String(r.weight || 1) });
-      tr.createEl('td', { text: r.evidence || '' });
-      const del = tr.createEl('td').createEl('button', { cls: 'ca-btn', text: '删除' });
-      del.addEventListener('click', () => {
-        this.state.rels.splice(i, 1);
-        this.refresh();
+    // 三个独立容器：勾选人物后只重绘受影响的部分，不会让正在编辑的输入框失焦。
+    const matrixHost = el.createEl('div');
+    const peopleHost = el.createEl('div');
+    const relsHost = el.createEl('div');
+    const groupHost = el.createEl('div');
+
+    const keptNames = () => this.state.people
+      .filter((p) => p.keep).map((p) => norm(p.name)).filter(Boolean);
+
+    // 取消勾选人物时，牵连的关系一并停用；重新勾选只恢复这类「自动停用」的，
+    // 读者手动取消过的关系不会被悄悄改回来。
+    const syncRelations = () => {
+      const kept = new Set(keptNames());
+      for (const r of this.state.rels) {
+        const involved = kept.has(norm(r.from)) && kept.has(norm(r.to));
+        if (!involved && r.keep) { r.keep = false; r._autoOff = true; }
+        else if (involved && r._autoOff) { r.keep = true; r._autoOff = false; }
+      }
+    };
+
+    let countHint = null;
+    let syncMaster = () => {};
+    let renderMatrix = () => {};
+    let renderPeople = () => {};
+    let renderRels = () => {};
+    let renderGroups = () => {};
+    const redrawLinked = () => { renderMatrix(); renderRels(); syncMaster(); };
+    const redrawAll = () => { renderPeople(); renderMatrix(); renderRels(); renderGroups(); };
+
+    // 关系矩阵（人物 × 人物）：行与列都是勾选保留的人物，交叉点直接写两人的关系词。
+    renderMatrix = () => {
+      matrixHost.empty();
+      const keptPeople = this.state.people.filter((p) => p.keep && norm(p.name));
+      const keptRels = this.state.rels.filter((r) => r.keep);
+      if (!keptPeople.length || !keptRels.length) return;
+      const names = keptPeople.map((p) => norm(p.name));
+      const nameSet = new Set(names);
+      const rels = keptRels.filter((r) => nameSet.has(norm(r.from)) && nameSet.has(norm(r.to)));
+      if (!rels.length) return;
+      matrixHost.createEl('h3', { text: '人物 × 人物矩阵' });
+      matrixHost.createEl('p', {
+        cls: 'reader-hint',
+        text: '行与列都是勾选保留的人物（按出现次数排），交叉点直接写两人的关系词：双向称呼会合成类别词（丈夫 / 妻子 → 夫妻，父亲 / 儿子 → 父子，姐姐 / 弟弟 → 姐弟，表哥 / 表妹 → 表亲），归不了的保留原词并用「、」分隔；空白表示还没抽到关系，「—」是本人。格子底色按亲疏分 5 级：颜色越深越亲，一格多种关系时取最亲的一级。点击任一有关系的格子，会高亮所有同一关系词的格子与涉及人物，再点一次取消；初筛的「交谈」可在「关系」表里改成实际关系。'
       });
-    });
+      // 一对人物之间的关系：行→列、列→行 分开收集，展示时合并去重。
+      const between = (a, b) => {
+        const fwd = [];
+        const bwd = [];
+        for (const r of rels) {
+          const from = norm(r.from);
+          const to = norm(r.to);
+          const role = norm(r.role);
+          if (!role) continue;
+          if (from === a && to === b) { if (!fwd.includes(role)) fwd.push(role); }
+          else if (from === b && to === a) { if (!bwd.includes(role)) bwd.push(role); }
+        }
+        const merged = fwd.concat(bwd.filter((x) => !fwd.includes(x)));
+        return { fwd, bwd, merged };
+      };
+      // 先把所有交叉格算好，高亮同一种关系词时不用反复重算。
+      const cells = keptPeople.map((p) => keptPeople.map((q) => {
+        if (p === q) return null;
+        const pair = between(p.name, q.name);
+        if (!pair.merged.length) return null;
+        const term = pairTermOf(pair.merged);
+        return { pair, term, level: intimacyLevelOf(term, pair.merged) };
+      }));
+      let focus = this.state.matrixFocus && this.state.matrixFocus.term ? this.state.matrixFocus : null;
+      const hitNames = new Set();
+      let hitCount = 0;
+      if (focus) {
+        for (let i = 0; i < keptPeople.length; i++) {
+          for (let j = 0; j < keptPeople.length; j++) {
+            const c = cells[i][j];
+            if (c && c.term === focus.term) {
+              hitCount++;
+              hitNames.add(norm(keptPeople[i].name));
+              hitNames.add(norm(keptPeople[j].name));
+            }
+          }
+        }
+        if (!hitCount) { focus = null; this.state.matrixFocus = null; }
+      }
+      if (focus) {
+        const bar = matrixHost.createEl('div', { cls: 'reader-xm-focusbar' });
+        const ordered = names.filter((n) => hitNames.has(n));
+        bar.createEl('span', {
+          cls: 'reader-xm-focus-text',
+          text: '已高亮「' + focus.term + '」：涉及 ' + ordered.length + ' 人（' + ordered.join('、') + '），共 ' + hitCount + ' 格；其余关系已变淡，再点高亮格或按右侧按钮取消。'
+        });
+        const clearBtn = bar.createEl('button', { cls: 'reader-xm-clear', text: '取消高亮' });
+        clearBtn.addEventListener('click', () => { this.state.matrixFocus = null; renderMatrix(); });
+      }
+      const wrap = matrixHost.createEl('div', { cls: 'reader-xmatrix-wrap' });
+      const mt = wrap.createEl('table', { cls: 'reader-xmatrix' + (focus ? ' has-focus' : '') });
+      const mh = mt.createEl('thead').createEl('tr');
+      mh.createEl('th', { cls: 'reader-xm-corner', text: '人物 ╲ 人物' });
+      for (const q of keptPeople) {
+        let hcls = 'reader-xm-col';
+        if (focus && hitNames.has(norm(q.name))) hcls += ' xm-hit';
+        if (focus && focus.col === norm(q.name)) hcls += ' xm-origin';
+        const th = mh.createEl('th', { cls: hcls, text: q.name });
+        th.title = q.name + (q.count != null ? '（出现 ' + q.count + ' 次）' : '');
+      }
+      const mb = mt.createEl('tbody');
+      for (let i = 0; i < keptPeople.length; i++) {
+        const p = keptPeople[i];
+        const tr = mb.createEl('tr');
+        let rcls = 'reader-xm-row';
+        if (focus && hitNames.has(norm(p.name))) rcls += ' xm-hit';
+        if (focus && focus.row === norm(p.name)) rcls += ' xm-origin';
+        tr.createEl('th', { cls: rcls, text: p.name + (p.count != null ? '（' + p.count + '）' : '') });
+        for (let j = 0; j < keptPeople.length; j++) {
+          const q = keptPeople[j];
+          if (q === p) {
+            tr.createEl('td', { cls: 'reader-xm-self', text: '—' });
+            continue;
+          }
+          const cell = cells[i][j];
+          if (!cell) {
+            tr.createEl('td', { cls: 'reader-xm-empty', text: '' });
+            continue;
+          }
+          let ccls = 'reader-xm-cell lv' + cell.level;
+          if (focus) ccls += cell.term === focus.term ? ' xm-focus' : ' xm-dim';
+          const td = tr.createEl('td', { cls: ccls, text: cell.term });
+          const parts = [];
+          if (cell.pair.fwd.length) parts.push(p.name + ' → ' + q.name + '：' + cell.pair.fwd.join('、'));
+          if (cell.pair.bwd.length) parts.push(q.name + ' → ' + p.name + '：' + cell.pair.bwd.join('、'));
+          if (cell.term !== cell.pair.merged.join('、')) parts.push('合称：' + cell.term);
+          parts.push('亲疏：' + INTIMACY_HINTS[cell.level]);
+          parts.push('点击高亮所有「' + cell.term + '」格与涉及人物');
+          td.title = parts.join('\n');
+          td.addEventListener('click', () => {
+            const cur = this.state.matrixFocus;
+            if (cur && cur.term === cell.term) this.state.matrixFocus = null;
+            else this.state.matrixFocus = { term: cell.term, row: norm(p.name), col: norm(q.name) };
+            renderMatrix();
+          });
+        }
+      }
+      const legend = matrixHost.createEl('div', { cls: 'reader-xm-legend' });
+      legend.createEl('span', { cls: 'reader-xm-legend-title', text: '亲疏色深：' });
+      for (let lv = 5; lv >= 1; lv--) {
+        const item = legend.createEl('span', { cls: 'reader-xm-legend-item' });
+        item.createEl('i', { cls: 'reader-xm-swatch lv' + lv });
+        item.createEl('span', { text: INTIMACY_HINTS[lv] });
+      }
+      const has = rels.length;
+      matrixHost.createEl('p', {
+        cls: 'reader-hint',
+        text: '共 ' + has + ' 条启用关系，填在 ' + names.length + ' × ' + names.length + ' 的交叉表里；同一对人物的多条关系（如既是「夫妻」又「交谈」）会并在一格。点击格子可单独高亮一种关系，方便看「某人的儿子 / 女儿 / 父母」这类同一关系涉及哪些人。'
+      });
+    };
+    // 「人物」选择键：整组勾选，不用来回点 30 行复选框。
+    renderPeople = () => {
+      peopleHost.empty();
+      peopleHost.createEl('h3', { text: '人物（勾选保留，可直接改名）' });
+      const selBar = peopleHost.createEl('div', { cls: 'ca-row reader-select-bar' });
+      selBar.createEl('span', { cls: 'reader-select-label', text: '人物选择键' });
+      const master = selBar.createEl('input', { type: 'checkbox', cls: 'reader-master-check' });
+      master.title = '全选 / 全不选';
+      syncMaster = () => {
+        const list = this.state.people;
+        master.checked = list.length > 0 && list.every((p) => p.keep);
+        master.indeterminate = !master.checked && list.some((p) => p.keep);
+        if (countHint) {
+          countHint.textContent = `已选 ${keptNames().length} / ${list.length} 人（上限 ${READER_MAX_PEOPLE} 人）；取消勾选会同时停用相关关系`;
+        }
+      };
+      master.addEventListener('change', () => {
+        for (const p of this.state.people) p.keep = master.checked;
+        syncRelations();
+        redrawAll();
+      });
+      const selBtn = (label, title, fn) => {
+        const b = selBar.createEl('button', { cls: 'ca-btn', text: label });
+        b.title = title;
+        b.addEventListener('click', () => { fn(); syncRelations(); redrawAll(); });
+      };
+      selBtn('全选', '勾选全部人物', () => { for (const p of this.state.people) p.keep = true; });
+      selBtn('全不选', '取消全部勾选', () => { for (const p of this.state.people) p.keep = false; });
+      selBtn('反选', '反转当前勾选', () => { for (const p of this.state.people) p.keep = !p.keep; });
+      selBtn('只留高频前 10', '按出现次数保留前 10 人', () => {
+        const top = this.state.people.slice()
+          .sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0)).slice(0, 10);
+        const set = new Set(top);
+        for (const p of this.state.people) p.keep = set.has(p);
+      });
+      countHint = selBar.createEl('span', { cls: 'reader-select-hint' });
+      syncMaster();
+
+      const pt = peopleHost.createEl('table');
+      const ph = pt.createEl('thead').createEl('tr');
+      for (const h of ['序', '保留', '姓名', '身份', '职业', '出生年', '出现次数', '操作']) ph.createEl('th', { text: h });
+      const pb = pt.createEl('tbody');
+      this.state.people.forEach((p, i) => {
+        const tr = pb.createEl('tr');
+        tr.createEl('td', { text: String(i + 1), cls: 'reader-rank' });
+        const cb = tr.createEl('td').createEl('input', { type: 'checkbox' });
+        cb.checked = p.keep;
+        cb.title = '勾选保留该人物';
+        cb.addEventListener('change', () => {
+          p.keep = cb.checked;
+          syncRelations();
+          redrawLinked();
+        });
+        const nameCell = tr.createEl('td');
+        const inp = nameCell.createEl('input', { type: 'text', cls: 'reader-input' });
+        inp.value = p.name;
+        inp.addEventListener('input', () => {
+          const old = p.name;
+          const next = norm(inp.value);
+          p.name = next;
+          if (old !== next) {
+            for (const r of this.state.rels) {
+              if (r.from === old) r.from = next;
+              if (r.to === old) r.to = next;
+            }
+            syncRelations();
+            redrawLinked();
+          }
+        });
+        const mkField = (key, placeholder, type) => {
+          const cell = tr.createEl('td');
+          const input = cell.createEl('input', { type: type || 'text', cls: 'reader-input reader-input-sm' });
+          input.placeholder = placeholder;
+          input.value = p[key] == null ? '' : String(p[key]);
+          input.addEventListener('input', () => { p[key] = input.value.trim(); renderMatrix(); });
+        };
+        mkField('identity', '如 男主角');
+        mkField('job', '如 医生');
+        mkField('birth', '如 1980', 'number');
+        tr.createEl('td', { text: String(p.count) });
+        const del = tr.createEl('td').createEl('button', { cls: 'ca-btn', text: '删除' });
+        del.addEventListener('click', () => {
+          const old = p.name;
+          this.state.people.splice(i, 1);
+          this.state.rels = this.state.rels.filter((r) => r.from !== old && r.to !== old);
+          syncRelations();
+          redrawAll();
+        });
+      });
+    };
+
+    renderRels = () => {
+      relsHost.empty();
+      relsHost.createEl('h3', { text: '关系（勾选保留，可改称呼与两端人物）' });
+      relsHost.createEl('p', {
+        cls: 'reader-hint',
+        text: '下拉只列已勾选的人物。取消勾选人物会停用相关关系，重新勾选会恢复；你手动取消过的关系不会被自动恢复。'
+      });
+      const rt = relsHost.createEl('table');
+      const rh = rt.createEl('thead').createEl('tr');
+      for (const h of ['保留', '从', '称呼', '到', '次数', '依据', '操作']) rh.createEl('th', { text: h });
+      const rb = rt.createEl('tbody');
+      const names = keptNames();
+      this.state.rels.forEach((r, i) => {
+        const tr = rb.createEl('tr');
+        if (!r.keep) tr.addClass('reader-row-muted');
+        const cb = tr.createEl('td').createEl('input', { type: 'checkbox' });
+        cb.checked = r.keep;
+        cb.addEventListener('change', () => {
+          r.keep = cb.checked;
+          r._autoOff = false;
+          renderMatrix();
+        });
+        const mkSelect = (value, field) => {
+          const cell = tr.createEl('td');
+          const sel = cell.createEl('select');
+          // 端点不在已勾选名单时保留原值，避免下拉默认选中第一个人而悄悄改掉关系。
+          if (!names.includes(value)) {
+            const opt = sel.createEl('option', { text: value + '（未勾选）' });
+            opt.value = value;
+            opt.selected = true;
+          }
+          for (const n of names) {
+            const opt = sel.createEl('option', { text: n });
+            opt.value = n;
+            if (n === value) opt.selected = true;
+          }
+          sel.addEventListener('change', () => { r[field] = sel.value; renderMatrix(); });
+          return sel;
+        };
+        mkSelect(r.from, 'from');
+        const roleCell = tr.createEl('td');
+        const roleInp = roleCell.createEl('input', { type: 'text', cls: 'reader-input' });
+        roleInp.value = r.role;
+        roleInp.addEventListener('input', () => { r.role = roleInp.value; renderMatrix(); });
+        mkSelect(r.to, 'to');
+        tr.createEl('td', { text: String(r.weight || 1) });
+        tr.createEl('td', { text: r.evidence || '' });
+        const del = tr.createEl('td').createEl('button', { cls: 'ca-btn', text: '删除' });
+        del.addEventListener('click', () => {
+          this.state.rels.splice(i, 1);
+          redrawAll();
+        });
+      });
+    };
+
+    // 团组关系：可选区。默认关闭，读者点关系键才产生数据，不强制、不推断。
+    renderGroups = () => {
+      groupHost.empty();
+      groupHost.createEl('h3', { text: '团组关系（可选）' });
+      const bar = groupHost.createEl('div', { cls: 'ca-row reader-group-bar' });
+      const tg = bar.createEl('input', { type: 'checkbox', cls: 'reader-master-check' });
+      tg.checked = this.state.groupLinksOn;
+      tg.title = '启用团组关系';
+      tg.addEventListener('change', () => { this.state.groupLinksOn = tg.checked; renderGroups(); });
+      bar.createEl('span', {
+        cls: 'reader-select-hint',
+        text: '启用后可用关系键标注团组之间关系；不启用则结果里完全不写团组。'
+      });
+      if (!this.state.groupLinksOn) return;
+
+      groupHost.createEl('p', {
+        cls: 'reader-hint',
+        text: '先填两个团组名，再点关系键。成员可选，用顿号或逗号分隔人物名；成员 ≥2 才会写进笔记的 groups frontmatter。'
+      });
+      const form = groupHost.createEl('div', { cls: 'ca-row reader-group-form' });
+      const mkInput = (placeholder) => {
+        const i = form.createEl('input', { type: 'text', cls: 'reader-input' });
+        i.placeholder = placeholder;
+        return i;
+      };
+      const aInp = mkInput('团组 A 名称');
+      const aMem = mkInput('A 的成员（可选）');
+      const bInp = mkInput('团组 B 名称');
+      const bMem = mkInput('B 的成员（可选）');
+      const custom = mkInput('自定义关系词');
+      const register = (name, members) => {
+        const n = norm(name);
+        if (!n) return;
+        const list = members ? members.split(/[、,，\s]+/).map(norm).filter(Boolean) : [];
+        const ex = this.state.groups.find((g) => g.name === n);
+        if (ex) { if (list.length) ex.members = list; }
+        else this.state.groups.push({ name: n, members: list });
+      };
+      const addLink = (role) => {
+        const from = norm(aInp.value);
+        const to = norm(bInp.value);
+        const r = norm(role);
+        if (!from || !to) { new obsidian.Notice('请先填团组 A 和团组 B 的名称'); return; }
+        if (!r) { new obsidian.Notice('请先选一个关系词或填自定义词'); return; }
+        if (from === to) { new obsidian.Notice('两个团组名不能相同'); return; }
+        register(from, aMem.value);
+        register(to, bMem.value);
+        this.state.groupLinks.push({ from, role: r, to, keep: true });
+        renderGroups();
+      };
+      for (const term of GROUP_LINK_TERMS) {
+        const b = form.createEl('button', { cls: 'ca-btn', text: term });
+        b.title = `添加「${term}」团组关系`;
+        b.addEventListener('click', () => addLink(term));
+      }
+      const customBtn = form.createEl('button', { cls: 'ca-btn', text: '自定义添加' });
+      customBtn.addEventListener('click', () => addLink(custom.value));
+
+      if (!this.state.groupLinks.length) {
+        groupHost.createEl('p', { cls: 'reader-hint', text: '尚未添加团组关系。' });
+        return;
+      }
+      groupHost.createEl('h3', { text: '已添加的团组关系（勾选保留）' });
+      const t = groupHost.createEl('table');
+      const th = t.createEl('thead').createEl('tr');
+      for (const h of ['保留', '从', '关系', '到', '操作']) th.createEl('th', { text: h });
+      const tb = t.createEl('tbody');
+      this.state.groupLinks.forEach((l, i) => {
+        const tr = tb.createEl('tr');
+        if (!l.keep) tr.addClass('reader-row-muted');
+        const cb = tr.createEl('td').createEl('input', { type: 'checkbox' });
+        cb.checked = l.keep;
+        cb.addEventListener('change', () => { l.keep = cb.checked; renderGroups(); });
+        tr.createEl('td', { text: l.from });
+        const roleCell = tr.createEl('td');
+        const ri = roleCell.createEl('input', { type: 'text', cls: 'reader-input' });
+        ri.value = l.role;
+        ri.addEventListener('change', () => { l.role = norm(ri.value) || l.role; });
+        tr.createEl('td', { text: l.to });
+        const del = tr.createEl('td').createEl('button', { cls: 'ca-btn', text: '删除' });
+        del.addEventListener('click', () => { this.state.groupLinks.splice(i, 1); renderGroups(); });
+      });
+      groupHost.createEl('p', {
+        cls: 'reader-hint',
+        text: '团组关系写入结果笔记的 groups frontmatter，并在画布「团组关系」标注里列出；不参与人物反向推断。'
+      });
+    };
+
+    redrawAll();
 
     el.createEl('h3', { text: '年龄与时间事件（仅提醒，不强制修改）' });
     el.createEl('p', {
@@ -3225,6 +3933,37 @@ class RelationSettingTab extends obsidian.PluginSettingTab {
       .addToggle((toggle) => toggle
         .setValue(this.plugin.settings.showGroups)
         .onChange(async (v) => { this.plugin.settings.showGroups = v; await this.plugin.saveSettings(); }));
+    new obsidian.Setting(containerEl)
+      .setName('画布画团组关系连线')
+      .setDesc('在两个团组框之间画带称呼的连线，按态势分色：红=对立、橙=敌友交替、绿=友好协同、青=同列/姻亲/包含、紫=自定义。关闭后只保留「团组关系」文本标注。')
+      .addToggle((toggle) => toggle
+        .setValue(this.plugin.settings.showGroupLinkEdges)
+        .onChange(async (v) => { this.plugin.settings.showGroupLinkEdges = v; await this.plugin.saveSettings(); }));
+    new obsidian.Setting(containerEl)
+      .setName('人物边按态势分色（可选）')
+      .setDesc('开启后，写了 stance 的关系按态势分色（红=对立、橙=摇摆、绿=协作、青=谱系、紫=其他），与团组连线同一套；没写 stance 的仍按称呼着色。')
+      .addToggle((toggle) => toggle
+        .setValue(this.plugin.settings.colorByStance)
+        .onChange(async (v) => { this.plugin.settings.colorByStance = v; await this.plugin.saveSettings(); }));
+    new obsidian.Setting(containerEl)
+      .setName('画布切片年份 / 章节（可选）')
+      .setDesc('填年份（1998）或「第14回」，只画当时有效的关系，另存为「…-1998年.canvas」，不覆盖全量图。留 0 或空则不切片。有效期用关系上的 since / until 标注；没标的关系始终保留。')
+      .addText((text) => text
+        .setPlaceholder('0 或 1998 或 第14回')
+        .setValue(String(this.plugin.settings.canvasSliceYear || ''))
+        .onChange(async (v) => { this.plugin.settings.canvasSliceYear = v.trim(); await this.plugin.saveSettings(); }));
+    new obsidian.Setting(containerEl)
+      .setName('别称映射（可选）')
+      .setDesc('读者初筛时把常用叫法并到主名，写 JSON 对象，如 {"贾宝玉": ["宝玉", "怡红公子"]}。只合并出场次数与归一名字，不改写原文，关系「依据」仍显示原句。别称同时参与「交谈」共现判断，主名在正文里很少出现也能连上。')
+      .addTextArea((area) => {
+        area.setPlaceholder('{"贾宝玉": ["宝玉", "怡红公子"]}');
+        area.setValue(this.plugin.settings.aliasesJson || '');
+        if (area.inputEl) area.inputEl.rows = 4;
+        area.onChange(async (value) => {
+          this.plugin.settings.aliasesJson = value;
+          await this.plugin.saveSettings();
+        });
+      });
     new obsidian.Setting(containerEl)
       .setName('默认年龄算法')
       .setDesc('周岁 = 年份相减；虚岁 = 年份相减再加一。人物笔记里的 ageMode 优先。')

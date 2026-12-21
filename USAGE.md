@@ -39,8 +39,24 @@ relations:
 | `role` | What the other person is to you. |
 | `reverse` | What you are to them. Optional; inferred when omitted. |
 | `certainty` | 确定 / 存疑 / 待考. Defaults to 确定. |
+| `since` / `until` | Optional validity: a year (`1998`, `1998年`) or a chapter (`第14回`). |
+| `cause` | Optional free text: why the relationship started or changed. |
+| `stance` | Optional posture (`对立`, `协作`…); used for edge colour when enabled. |
+| `intensity` | Optional strength; reader mode writes the occurrence count here. |
 
-Both syntaxes can be mixed. The plugin checks missing targets, one-way links and conflicting terms at the two ends.
+Both syntaxes can be mixed. The plugin checks missing targets, one-way links and conflicting terms at the two ends. Different `role` values between the same pair coexist as multiple edges; the check passes if any reverse declaration matches.
+
+What one person *calls* another is a separate, optional table — one relationship can have several terms:
+
+```yaml
+address:
+  - by: 北静王水溶
+    to: 南安郡王
+    term: 南安王爷
+    context: 公开场合
+```
+
+`address` is not part of the 230-term lexicon and never creates an edge. Export it with 人物关系：导出称呼表（CSV）.
 
 ## 3. Groups
 
@@ -91,7 +107,7 @@ groups:
 
 - `leader` — draws leader → member edges on the canvas.
 - `parent` — nests this group inside a larger group; the larger group is created if it does not exist.
-- `links` — relationships between groups, listed in the canvas note.
+- `links` — relationships between groups, listed in the canvas note and drawn as a labelled, colour-coded edge between the two group frames when both exist (red = hostile, orange = shifting, green = friendly/cooperative, cyan = clan/affinity, purple = custom). If one group has no frame, the link stays in the note only. The "画布画团组关系连线" setting turns these edges off without removing the note.
 
 Body equivalent:
 
@@ -150,10 +166,11 @@ The plugin computes ages for any year, checks events that fall before the birth 
 | 人物关系：导出关系表（CSV） | Export relations as CSV | Writes `人物关系助手/导出/关系表.csv` |
 | 人物关系：复原自动布局 | Reset automatic layout | Clears dragged positions and rebuilds the canvas |
 | 人物关系：导出关系矩阵（CSV） | Export matrix | One row per person, one column per relation type |
+| 人物关系：导出称呼表（CSV） | Export address table | Writes `人物关系助手/导出/称呼表.csv` |
 
 ## 6. Relationship lexicon
 
-The built-in lexicon has .18 Chinese and 11 English entries. Add or override entries in Settings → 自定义关系词表 with a JSON object:
+The built-in lexicon has 219 Chinese and 11 English entries (230 in total). Add or override entries in Settings → 自定义关系词表 with a JSON object:
 
 ```json
 {
@@ -174,10 +191,11 @@ A malformed object is reported and the built-in lexicon stays in force.
 
 1. Run `人物关系：打开读者页（拖入小说出图）`.
 2. Drop a `.md`, `.txt` or `.docx` file, or click to pick one.
-3. Review the candidate characters and relationships; rename, keep or delete each row.
-4. Click **Build graph**. Notes and a canvas are written to `人物关系助手/读者分析/<book>/`.
+3. Review the candidate characters and relationships; rename, keep or delete each row. Above the character table there is a **character selector**: a header checkbox for select-all/none, plus buttons for select all, select none, invert selection, and "keep the 10 most frequent". It shows how many are selected. Unticking a character also disables its relationships (and re-ticking restores only those); relationships you unticked yourself are never restored. The matrix and the relationship dropdowns refresh immediately, and the dropdowns only list selected characters. The matrix above the table is a **person × person grid**: rows and columns are the kept characters (by frequency), and each crossing cell holds the relationship term between that pair. Two-way kinship terms are collapsed into one label — `丈夫 / 妻子` → 夫妻, `父亲 / 母亲 + 儿子 / 女儿` → 父子 / 父女 / 母子 / 母女, `哥哥 / 姐姐 + 弟弟 / 妹妹` → 兄弟 / 姐妹 / 姐弟 / 兄妹, `外祖母 + 外孙女` → 祖孙, `姑母 + 内侄女` → 姑侄, `表哥 + 表妹` → 表亲, `族叔 + 族侄` → 族亲 — while unmatched terms (同族, 朋友, 单向称呼, 交谈) stay as written, joined by 「、」 if several. Blank = no relation extracted yet; `—` = the person themself; hover a cell for both original wordings, the merged label and the closeness level. Cell shading encodes **closeness in 5 levels** (darker = closer): 5 = spouse, parent-child, siblings, lovers; 4 = grandparents-grandchild, uncle/aunt-nephew/niece, in-laws; 3 = cousins, clan kin, affinity; 2 = mentor, friend, master-servant, classmates/colleagues; 1 = acquaintance / "交谈" and any unclassified term. If a pair holds several relations the closest level wins, and a 5-level legend sits below the matrix. Clicking a filled cell focuses that relation term: cells with the same term stay vivid while the rest fade, the headers of everyone involved are emphasised, and a bar lists them (click a 父子 cell to light up all father-son pairs and the people in them); click again or use the clear button to reset. Rule-based extraction on long novels often only yields "交谈" (all at level 1); rename the term in the relationship table and the matrix updates immediately. This reader matrix is separate from the author-side "导出关系矩阵（CSV）" command, which stays one-row-per-person / one-column-per-relation-type.
+4. Optional group relations: enable the **团组关系** section, type two group names, then click a relation key — 友好 (friendly), 协同 (cooperative), 敌对 (hostile), 敌友交替 (shifting between foe and ally), plus 交好 / 纠葛 / 同列 / 姻亲 / 同宗 / 包含 — or enter a custom term. Each added link can be kept, edited or deleted. Off by default; nothing group-related is written when off. Groups with at least two members are written to the first note's `groups` frontmatter; all links appear in the canvas group-relation note and, when both group frames exist, as colour-coded edges between them.
+5. Click **Build graph**. Notes and a canvas are written to `人物关系助手/读者分析/<book>/`.
 
-Extraction is rule-based and local: Chinese names, capitalised English names (two-word full names included), a fixed set of sentence patterns in both languages ("A的称呼是B", "John is Mary's father"), and co-occurrence in dialogue sentences. No pronouns, no inference of unstated relationships. English full names may be split across rows and English ages are not extracted. Every row is a candidate — review before exporting.
+Extraction is rule-based and local: Chinese names, capitalised English names (two-word full names included), a fixed set of sentence patterns in both languages ("A的称呼是B", "John is Mary's father"), and co-occurrence in dialogue sentences. No pronouns, no inference of unstated relationships. English full names may be split across rows and English ages are not extracted. The candidate list is capped at **20 characters** by frequency; anyone beyond 20 and their relationships are left out ("Add character" also stops at 20). Every row is a candidate — review before exporting.
 
 ## 8. Embedding a graph
 
@@ -206,8 +224,21 @@ The interface is in Chinese, but relationship declarations are language-neutral.
 - 母亲：[[陈敏]]
 ```
 
-The built-in lexicon has .18 Chinese and 11 English terms (`father`, `mother`, `son`, `daughter`, `boss`, `employee`, `leader`, `subordinate`, `colleague`, `friend`, `enemy`). Add more English terms with the JSON setting, e.g. `{"husband": "wife"}`. Reverse inference, consistency checks and Canvas output work the same way for both.
+The built-in lexicon has 219 Chinese and 11 English terms (`father`, `mother`, `son`, `daughter`, `boss`, `employee`, `leader`, `subordinate`, `colleague`, `friend`, `enemy`). Add more English terms with the JSON setting, e.g. `{"husband": "wife"}`. Reverse inference, consistency checks and Canvas output work the same way for both.
 
 Reader mode was designed for Chinese fiction, and also does a basic pass over English text: it collects capitalised names (including two-word names like `John Smith`) and three sentence shapes — `John is Mary's father`, `John's father is Michael`, `John is the father of Mary`. It does not resolve pronouns, may split a full name and a given name into two candidates, and does not extract ages from English prose. Review and edit every row before building the graph.
 
 Groups, hierarchy, birth years, events, age checks and Canvas output are language-neutral as long as you use the documented note syntax. Reader results are written to the fixed Chinese-named folder `人物关系助手/读者分析/<book>/`.
+
+## 11. Optional depth for long reads
+
+This is a reading aid, not a full writing workbench. By default a relationship is just one person's term for another. Four optional layers can be added without changing that model:
+
+- **Time.** `since` / `until` / `cause` on a relation. Consistency check warns about an inverted range, a start year before the character's birth year, and (with 故事基准年 set) relations not yet active or already over. Reminders only — notes are never edited. **画布切片年份 / 章节** set to `1998` or `第14回` writes a separate `…-1998年.canvas` / `…-第14回.canvas` containing only relations valid at that point; relations without a validity range are always kept.
+- **Weight.** Reader mode writes occurrence counts as `intensity`; the matrix cells and `关系表.csv` show them. With no such field the CSV columns are unchanged.
+- **Sign.** `stance` on a relation plus **人物边按态势分色** colours person edges with the same palette as group-link edges (red = hostile, orange = shifting, green = cooperative, cyan = lineage, purple = other).
+- **Address.** The `address` table above. One edge, many terms.
+
+**别称映射（可选）** takes a JSON object such as `{"贾宝玉": ["宝玉", "怡红公子"]}` and merges short names into the main one during reader extraction. Aliases also take part in the "交谈" (conversation) co-occurrence check, so a main name that rarely appears in the text still links up through its short forms. The original text is not rewritten, so the "依据" column still quotes the source sentence.
+
+Multiple relation types between the same pair are kept as separate edges, and the consistency check reports them as info rather than a term conflict. Relationship history curves, faction states and network-based extraction are deliberately out of scope.
