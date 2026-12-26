@@ -295,11 +295,25 @@ for (const w of [
   '汪洋', '丁点', '叶子', '花子', '片子', '句子', '步子', '方才', '方才', '于是'
 ]) NAME_STOPWORDS.add(w);
 
+// 现代白话里的高频双字词：本身不是人名，却常紧挨「的 / 是 / 说」被候选规则收进名单
+// （如「苏檀儿的儿子可以…」把「可以」当成了人名）。
+for (const w of [
+  '可以', '可能', '应该', '必须', '需要', '不能', '不会', '没有', '知道', '觉得',
+  '以为', '认为', '自己', '大家', '他们', '她们', '我们', '你们', '这样', '那样',
+  '这里', '那里', '现在', '今天', '明天', '昨天', '时候', '起来', '出来', '过来',
+  '下来', '上来', '进去', '回去', '过去', '一起', '一样', '一定', '一直', '一般',
+  '其实', '当然', '虽然', '然后', '接着', '还是', '或者', '而且', '并且', '不过',
+  '只是', '就是', '可是', '真是', '然而', '曾经', '立刻', '已经', '如果', '因为',
+  // 长篇实测里的分词碎片：常紧挨「的 / 是 / 说」被当成二字、三字人名（《赘婿》《凡人修仙传》）。
+  '方的', '方面', '方向', '方式', '段时间', '如此', '既然', '与其', '不如',
+  '曾见过', '见过', '马车', '高手', '方面上', '事实上', '实际上', '基本上'
+]) NAME_STOPWORDS.add(w);
+
 // 初筛的收尾字：两个字的人名后面常常紧跟这些字，会被贪婪正则吞成三个字。
 // 「强收尾」几乎不可能出现在中文人名末尾，单个变体也要并回两字；
 // 「弱收尾」可能是人名用字，只有同一个前缀出现多种收尾时才并。
 const NAME_TAIL_STRONG = new Set('的了着是们吗呢吧啊呀'.split(''));
-const NAME_TAIL_WEAK = new Set('说道笑十在和有没不很太更最又便却也只还都就与把被让给向从到'.split(''));
+const NAME_TAIL_WEAK = new Set('说道笑十在和有没不很太更最又便却也只还都就与把被让给向从到娶嫁'.split(''));
 // 「顾叔叔」「王爷爷」这种称呼后缀，不是人名。
 const NAME_TAIL_TITLES = /(叔|爷|伯|姨|舅|婶|婆|公|哥|姐|弟|妹|儿)\1$/;
 
@@ -570,6 +584,10 @@ function matrixLabel(target, role) {
 function pairTermOf(roles) {
   const set = new Set(roles || []);
   const has = (...xs) => xs.some((x) => set.has(x));
+  // 已经是类别词（或手填了类别词）时直接归到同类，不再和「交谈」拼成「夫妻/交谈」。
+  for (const w of ['未婚夫妻', '夫妻', '父子', '父女', '母子', '母女', '兄弟', '姐妹', '姐弟', '兄妹', '祖孙', '姑侄', '姨甥', '舅甥', '叔侄', '表亲', '堂亲', '族亲', '师徒', '同门', '主仆', '恋人', '朋友', '上下级', '同事', '盟友']) {
+    if (has(w)) return w;
+  }
   if (has('丈夫', '妻子', '夫君', '夫人', '相公', '娘子', '老公', '老婆')) return '夫妻';
   const father = has('父亲', '爸爸');
   const mother = has('母亲', '妈妈');
@@ -587,17 +605,25 @@ function pairTermOf(roles) {
   if (elderBro && youngerSis) return '兄妹';
   if (elderBro && youngerBro) return '兄弟';
   if (elderSis && youngerSis) return '姐妹';
+  if (has('堂兄', '堂弟', '堂姐', '堂妹', '堂哥')) return '堂亲';
   if (has('祖父', '祖母', '外祖父', '外祖母', '爷爷', '奶奶', '外公', '外婆') && has('孙子', '孙女', '外孙', '外孙女')) return '祖孙';
   if (has('姑母', '姑妈', '姑姑', '姑丈') && has('侄子', '侄女', '内侄', '内侄女', '侄')) return '姑侄';
   if (has('姨母', '姨妈', '姨丈', '姨父') && has('外甥', '外甥女', '甥女', '甥')) return '姨甥';
   if (has('舅父', '舅舅', '舅母', '舅妈') && has('外甥', '外甥女', '甥女', '甥')) return '舅甥';
-  if (has('伯父', '叔父', '叔叔', '大伯', '叔伯') && has('侄子', '侄女', '侄')) return '叔侄';
+  if (has('伯父', '叔父', '叔叔', '大伯', '叔伯', '伯母', '婶婶', '婶母', '婶娘', '大娘') && has('侄子', '侄女', '侄')) return '叔侄';
   if (has('族叔', '族伯', '族侄', '族兄', '族弟', '族姐', '族妹', '族祖', '族孙')) return '族亲';
   if (has('表哥', '表姐', '表弟', '表妹', '表兄', '表嫂', '表侄', '表姐')) return '表亲';
   if (has('师父', '师傅', '老师', '导师', '徒弟', '学生', '弟子')) return '师徒';
+  if (has('师兄', '师弟', '师姐', '师妹', '师兄弟', '师姐妹', '同门')) return '同门';
   if (has('主人', '主子', '丫鬟', '丫头', '小厮', '仆人', '奴才', '婢女', '家丁', '管家')) return '主仆';
-  if (has('恋人', '情人', '情侣', '未婚夫', '未婚妻', '相好')) return '恋人';
+  if (has('恋人', '情人', '情侣', '未婚夫', '未婚妻', '相好', '道侣', '伴侣')) return '恋人';
   if (has('朋友', '好友', '友人', '至交', '知己')) return '朋友';
+  // 职场与组织：上级 + 下级 合成「上下级」，同侪合成「同事」；只填了一端时保留原词，由分级表按 2 级上色。
+  const superior = has('领导', '上司', '上级', '老板', '主管', '经理', '总监', '董事长', '总经理', '组长', '队长', '店长', '长官', '指挥官', '帮主', '盟主', '教主', '掌门');
+  const subordinate = has('下属', '下级', '员工', '职员', '助理', '秘书', '组员', '队员', '店员', '部下', '士兵', '帮众', '徒弟', '弟子');
+  if (superior && subordinate) return '上下级';
+  if (has('同事', '同僚', '搭档', '合伙人', '合作方', '合作伙伴')) return '同事';
+  if (has('盟友', '同伴', '战友', '队友')) return '盟友';
   const uniq = [];
   for (const r of roles || []) if (r && !uniq.includes(r)) uniq.push(r);
   return uniq.join('/');
@@ -607,28 +633,729 @@ function pairTermOf(roles) {
 // 一格有多种关系时取最亲的那一级（如 夫妻 + 交谈 → 5 级）。
 const INTIMACY_LEVELS = {
   5: ['夫妻', '未婚夫妻', '父子', '父女', '母子', '母女', '兄弟', '姐妹', '姐弟', '兄妹', '恋人', '双胞胎',
-    '丈夫', '妻子', '夫君', '夫人', '相公', '娘子', '老公', '老婆', '未婚夫', '未婚妻', '情侣', '情人', '相好',
+    '丈夫', '妻子', '夫君', '夫人', '相公', '娘子', '老公', '老婆', '未婚夫', '未婚妻', '情侣', '情人', '相好', '道侣', '伴侣',
     '父亲', '爸爸', '母亲', '妈妈', '儿子', '养子', '继子', '女儿', '养女', '继女',
     '哥哥', '兄', '弟弟', '弟', '姐姐', '姊', '姐', '妹妹', '妹'],
   4: ['祖孙', '叔侄', '姑侄', '姨甥', '舅甥', '婆媳', '妯娌', '姑嫂', '叔嫂', '连襟', '养亲', '继亲',
+    '堂亲', '堂兄', '堂弟', '堂姐', '堂妹', '堂哥',
     '祖父', '祖母', '外祖父', '外祖母', '爷爷', '奶奶', '外公', '外婆', '孙子', '孙女', '外孙', '外孙女',
-    '叔父', '叔叔', '大伯', '伯父', '叔伯', '侄子', '侄女', '侄', '内侄', '内侄女',
+    '叔父', '叔叔', '大伯', '伯父', '叔伯', '伯母', '婶婶', '婶母', '婶娘', '大娘', '侄子', '侄女', '侄', '内侄', '内侄女',
     '姑母', '姑妈', '姑姑', '姑丈', '姨母', '姨妈', '姨丈', '姨父', '舅父', '舅舅', '舅母', '舅妈',
     '外甥', '外甥女', '甥女', '甥', '婆婆', '公公', '儿媳', '媳妇', '嫂子', '嫂'],
   3: ['表亲', '族亲', '同族', '姻亲', '亲家',
     '表哥', '表姐', '表弟', '表妹', '表兄', '表嫂', '表侄', '族叔', '族伯', '族侄', '族兄', '族弟', '族姐', '族妹', '族祖', '族孙'],
-  2: ['师徒', '朋友', '主仆', '同窗', '同学', '同僚', '邻居', '上下级', '雇佣', '主客',
-    '师父', '师傅', '老师', '导师', '徒弟', '学生', '弟子', '好友', '友人', '至交', '知己',
-    '主人', '主子', '丫鬟', '丫头', '小厮', '仆人', '奴才', '婢女', '家丁', '管家'],
-  1: ['交谈', '认识', '同乡', '同列', '同门', '有一面之缘']
+  2: ['师徒', '同门', '朋友', '主仆', '同窗', '同学', '同僚', '邻居', '上下级', '雇佣', '主客', '同事', '盟友',
+    '师父', '师傅', '老师', '导师', '徒弟', '学生', '弟子', '师兄', '师弟', '师姐', '师妹', '师兄弟', '师姐妹', '同门',
+    '好友', '友人', '至交', '知己', '同伴', '战友', '队友',
+    '主人', '主子', '丫鬟', '丫头', '小厮', '仆人', '奴才', '婢女', '家丁', '管家',
+    '领导', '下属', '上司', '上级', '下级', '老板', '员工', '职员', '助理', '秘书', '主管', '经理', '总监',
+    '董事长', '总经理', '组长', '队长', '组员', '队员', '店员', '店长', '长官', '部下', '士兵', '指挥官',
+    '帮主', '帮众', '盟主', '搭档', '合伙人', '合作方', '合作伙伴', '盟友', '股东',
+    '客户', '甲方', '乙方', '供应商', '经纪人', '艺人', '面试官', '候选人', '竞争对手', '竞争者'],
+  1: ['交谈', '认识', '同乡', '同列', '有一面之缘']
 };
 const INTIMACY_HINTS = {
   5: '5 级 · 最亲：夫妻、父子、父女、母子、母女、兄弟、姐妹、姐弟、兄妹、恋人',
-  4: '4 级 · 近亲：祖孙、叔侄、姑侄、姨甥、舅甥、婆媳、妯娌',
+  4: '4 级 · 近亲：祖孙、叔侄、堂亲、姑侄、姨甥、舅甥、婆媳、妯娌',
   3: '3 级 · 远亲 / 姻亲：表亲、族亲、同族、姻亲、亲家',
-  2: '2 级 · 社会纽带：师徒、朋友、主仆、同学、同僚',
+  2: '2 级 · 社会纽带：师徒、同门、朋友、主仆、同学、同事、上下级、盟友',
   1: '1 级 · 弱联系：交谈、认识、同乡、同列（以及未归类的词）'
 };
+// 内置「人物关系资料包」：针对部分热门长篇，把公开百科（百度百科 / 搜狗百科 / QQ阅读角色百科 / 腾讯新闻等）
+// 整理好的主线人物关系随初筛一并补上。只在原文同时出现 detect 里的名字时启用；不改原文、不联网，依据列标「网络资料」。
+// 资料包只负责补全：读者仍可在关系表里逐条修改、取消勾选或删除；没收录的书照旧走初筛 + 手改 / 手补。
+const READER_PRESET_PACKS = [
+  {
+    id: 'dafeng-dagengren',
+    label: '大奉打更人',
+    source: '百度百科 / 搜狗百科 / QQ阅读角色百科（2026-12-21 整理）',
+    detect: ['许七安', '魏渊', '许新年'],
+    // 20 人上限下的主线名单（含许家老小、打更人、天地会与红颜；剧版与原著有出入时以原著百科为准）。
+    people: ['许七安', '魏渊', '李妙真', '许新年', '李灵素', '金莲', '慕南栀', '宋廷风', '许平峰', '许铃音', '赵守', '许玲月', '许平志', '李茹', '临安', '怀庆', '楚元缜', '阿苏罗', '丽娜', '姬白晴'],
+    // 性别（按原著百科）：男性排矩阵横轴、女性排竖轴；读者可在「人物」表里改。
+    genders: {
+      '许七安': '男', '许平峰': '男', '许平志': '男', '许新年': '男', '魏渊': '男', '李灵素': '男',
+      '金莲': '男', '阿苏罗': '男', '楚元缜': '男', '宋廷风': '男', '赵守': '男',
+      '姬白晴': '女', '李茹': '女', '许玲月': '女', '许铃音': '女', '李妙真': '女', '丽娜': '女',
+      '慕南栀': '女', '临安': '女', '怀庆': '女'
+    },
+    aliases: {
+      '许七安': ['许银锣', '许宁宴', '宁宴', '陈近南'],
+      '许新年': ['许二郎'],
+      '魏渊': ['魏公', '魏青衣'],
+      '李妙真': ['飞燕女侠'],
+      '李灵素': ['天宗圣子'],
+      '金莲': ['金莲道长'],
+      '阿苏罗': ['苏罗']
+    },
+    relations: [
+      ['许平峰', '父子', '许七安'],
+      ['姬白晴', '母子', '许七安'],
+      ['许平峰', '夫妻', '姬白晴'],
+      ['许平志', '夫妻', '李茹'],
+      ['许平峰', '兄弟', '许平志'],
+      ['许平志', '叔侄', '许七安'],
+      ['李茹', '叔侄', '许七安'],
+      ['许平志', '父子', '许新年'],
+      ['李茹', '母子', '许新年'],
+      ['许平志', '父女', '许玲月'],
+      ['许平志', '父女', '许铃音'],
+      ['李茹', '母女', '许玲月'],
+      ['李茹', '母女', '许铃音'],
+      ['许新年', '兄妹', '许玲月'],
+      ['许新年', '兄妹', '许铃音'],
+      ['许玲月', '姐妹', '许铃音'],
+      ['许七安', '堂亲', '许新年'],
+      ['许七安', '堂亲', '许玲月'],
+      ['许七安', '堂亲', '许铃音'],
+      ['许平峰', '叔侄', '许新年'],
+      ['许平峰', '叔侄', '许玲月'],
+      ['许平峰', '叔侄', '许铃音'],
+      ['魏渊', '师徒', '许七安'],
+      ['魏渊', '上下级', '许七安'],
+      ['宋廷风', '同事', '许七安'],
+      ['魏渊', '上下级', '宋廷风'],
+      ['赵守', '师徒', '许七安'],
+      ['李灵素', '同门', '李妙真'],
+      ['丽娜', '师徒', '许铃音'],
+      ['临安', '夫妻', '许七安'],
+      ['慕南栀', '恋人', '许七安'],
+      ['怀庆', '姐妹', '临安'],
+      ['许七安', '朋友', '李妙真'],
+      ['许七安', '盟友', '李妙真'],
+      ['许七安', '盟友', '李灵素'],
+      ['许七安', '盟友', '金莲'],
+      ['许七安', '盟友', '阿苏罗'],
+      ['许七安', '盟友', '楚元缜'],
+      ['许七安', '盟友', '丽娜'],
+      ['许七安', '盟友', '怀庆'],
+      ['李妙真', '盟友', '李灵素'],
+      ['李妙真', '盟友', '金莲'],
+      ['李妙真', '盟友', '阿苏罗'],
+      ['李妙真', '盟友', '楚元缜'],
+      ['李妙真', '盟友', '丽娜'],
+      ['李妙真', '盟友', '怀庆'],
+      ['李灵素', '盟友', '金莲'],
+      ['李灵素', '盟友', '阿苏罗'],
+      ['李灵素', '盟友', '楚元缜'],
+      ['李灵素', '盟友', '丽娜'],
+      ['李灵素', '盟友', '怀庆'],
+      ['金莲', '盟友', '阿苏罗'],
+      ['金莲', '盟友', '楚元缜'],
+      ['金莲', '盟友', '丽娜'],
+      ['金莲', '盟友', '怀庆'],
+      ['阿苏罗', '盟友', '楚元缜'],
+      ['阿苏罗', '盟友', '丽娜'],
+      ['阿苏罗', '盟友', '怀庆'],
+      ['楚元缜', '盟友', '丽娜'],
+      ['楚元缜', '盟友', '怀庆'],
+      ['丽娜', '盟友', '怀庆']
+    ]
+  }
+];
+
+// 命中资料包：原文同时出现 detect 的全部名字才算，避免误伤别的书。
+function matchReaderPack(raw) {
+  for (const pack of READER_PRESET_PACKS) {
+    if (!pack.detect || !pack.detect.length) continue;
+    if (pack.detect.every((w) => raw.includes(w))) return pack;
+  }
+  return null;
+}
+
+// —— 性别标注（读者矩阵用）：男性排横轴（列）、女性排竖轴（行）。 ——
+// 关系 { from, role, to } 里 role 是「from 对 to 的称呼」，所以称呼能确定的是 to 这一端的性别；
+// 配偶称呼（丈夫 / 妻子）还能反推 from 这一端。资料包自带 genders 优先；普通小说先从称呼推断，
+// 再按名字常见用字兜底；都推断不出的留空（未定），读者可在「人物」表里改。
+const GENDER_MALE_ROLES = new Set([
+  '丈夫', '老公', '相公', '夫君', '未婚夫', '男友', '新郎', '男生', '少年', '男子',
+  '儿子', '养子', '继子', '干儿子', '孙子', '外孙', '侄子', '内侄', '外甥', '女婿',
+  '父亲', '爸爸', '爹', '爹爹', '老爸', '岳父', '公公', '继父', '养父', '干爹',
+  '祖父', '爷爷', '外公', '外祖父', '哥哥', '兄', '兄长', '大哥', '弟弟', '弟',
+  '姐夫', '妹夫', '伯父', '伯伯', '叔叔', '叔父', '大伯', '舅舅', '舅父',
+  '堂哥', '堂兄', '堂弟', '表哥', '表兄', '表弟', '师兄', '师弟',
+  '少爷', '公子', '王爷', '皇帝', '太子', '皇子', '王子', '男仆', '小厮', '家丁', '书童'
+]);
+const GENDER_FEMALE_ROLES = new Set([
+  '妻子', '老婆', '夫人', '娘子', '太太', '媳妇', '儿媳', '未婚妻', '女友', '新娘', '女生', '女孩子',
+  '女儿', '养女', '继女', '干女儿', '孙女', '外孙女', '侄女', '内侄女', '外甥女',
+  '母亲', '妈妈', '妈', '娘', '娘亲', '老妈', '岳母', '婆婆', '继母', '养母', '干妈', '后妈',
+  '祖母', '奶奶', '外婆', '外祖母', '姥姥', '姐姐', '姊', '姐', '妹妹', '妹',
+  '嫂子', '嫂', '大嫂', '弟妹', '弟媳', '姑母', '姑妈', '姑姑', '姨妈', '姨母', '阿姨',
+  '婶婶', '婶母', '婶娘', '伯母', '大娘', '舅妈', '舅母', '堂姐', '堂妹', '表姐', '表妹', '师姐', '师妹',
+  '丫鬟', '丫头', '婢女', '侍女', '宫女', '女仆', '奶妈', '嬷嬷', '婆子', '小姐', '姑娘', '女士',
+  '王妃', '王后', '皇后', '公主', '妃子', '贵妃', '老板娘', '女神', '女侠'
+]);
+// 配偶称呼 → from 这一端（称呼人）的性别。
+const GENDER_SPOUSE_OPPOSITE = {
+  丈夫: '女', 老公: '女', 相公: '女', 夫君: '女', 未婚夫: '女', 男友: '女', 新郎: '女',
+  妻子: '男', 老婆: '男', 夫人: '男', 娘子: '男', 太太: '男', 媳妇: '男', 未婚妻: '男', 女友: '男', 新娘: '男'
+};
+const FEMALE_NAME_TAILS = new Set('娜丽芳婷静娟敏燕玲琴霞莉妍婉娴淑兰梅菊薇蕾蕊娥婵妃娘姐妹婆母姑姨嫂妻姬姝媛嫣彤妮娅娇媚艳秀翠香芬萍洁颖慧欣怡佳琪瑶琳珊霜露婧雯红英丹花妈姥婶氏钗湘黛茹雪梦婕妤岚'.split(''));
+const MALE_NAME_TAILS = new Set('刚强军国建明伟勇杰涛鹏飞龙虎峰磊超辉斌彬鑫浩坤雄豪毅骏昊铭泽洋凯威武德福贵富山江川海松柏柱栋梁才旺公文彪帅波亮锋旭阳民东雷震翔哲博权顺兴盛根喜爷哥叔伯兄钟瑞村蟠'.split(''));
+const FEMALE_NAME_SUFFIXES = ['夫人', '太太', '小姐', '姑娘', '娘娘', '姥姥', '婆婆', '妈妈', '姐姐', '妹妹', '公主', '王妃', '王后', '皇后', '氏'];
+const MALE_NAME_SUFFIXES = ['公子', '少爷', '王爷', '太子', '皇帝', '老爷', '大人', '先生', '大爷'];
+
+// —— 通用关系词扩展（1.10.0）：把「长子 / 胞妹 / 侄儿 / 夫人 / 恩师」这类变体归一到词表里的标准称呼。 ——
+// 只做同义归一，不新增关系类别；单字古汉语称呼（子/女/母/父…）只在「X之Y」句式里启用，避免误伤白话。
+const EXT_ROLE_ALIASES = {
+  长子: '儿子', 次子: '儿子', 三子: '儿子', 四子: '儿子', 幼子: '儿子', 独子: '儿子', 爱子: '儿子', 庶子: '儿子', 嫡子: '儿子', 幺儿: '儿子',
+  长女: '女儿', 次女: '女儿', 三女: '女儿', 幼女: '女儿', 独女: '女儿', 爱女: '女儿', 庶女: '女儿', 嫡女: '女儿',
+  亲生儿子: '儿子', 亲生女儿: '女儿', 亲生父亲: '父亲', 亲生母亲: '母亲', 生身父亲: '父亲', 生身母亲: '母亲',
+  胞兄: '哥哥', 胞弟: '弟弟', 胞姐: '姐姐', 胞妹: '妹妹', 亲兄: '哥哥', 亲弟: '弟弟', 亲姐: '姐姐', 亲妹: '妹妹',
+  兄长: '哥哥', 大哥: '哥哥', 二哥: '哥哥', 三哥: '哥哥', 四哥: '哥哥', 大姐: '姐姐', 二姐: '姐姐', 三姐: '姐姐', 四姐: '姐姐',
+  小弟: '弟弟', 小妹: '妹妹', 大妹: '妹妹', 二妹: '妹妹', 三妹: '妹妹', 幺妹: '妹妹',
+  堂兄: '堂哥', 表兄: '表哥', 堂姊: '堂姐', 表姊: '表姐',
+  侄儿: '侄子', 外甥儿: '外甥', 孙儿: '孙子', 重孙: '孙子',
+  夫人: '妻子', 太太: '妻子', 娘子: '妻子', 爱妻: '妻子', 发妻: '妻子', 原配: '妻子', 拙荆: '妻子', 内人: '妻子', 贱内: '妻子',
+  相公: '丈夫', 夫君: '丈夫', 官人: '丈夫', 郎君: '丈夫',
+  岳丈: '岳父', 丈人: '岳父', 丈母: '岳母', 丈母娘: '岳母', 婆母: '婆婆',
+  恩师: '师父', 师尊: '师父', 尊师: '师父', 徒儿: '徒弟', 爱徒: '徒弟', 高徒: '徒弟', 亲传弟子: '弟子', 入室弟子: '弟子', 关门弟子: '弟子', 大弟子: '弟子', 二弟子: '弟子',
+  义父: '干爹', 干爸: '干爹', 义母: '干妈', 干娘: '干妈',
+  奶娘: '奶妈', 乳母: '奶妈',
+  好朋友: '朋友', 死党: '朋友', 发小: '朋友', 男票: '男友', 女票: '女友', 男朋友: '男友', 女朋友: '女友'
+};
+// 单字古汉语称呼 → 标准称呼（只用于「A之X」「A乃B之X」「A，B之X也」句式）。
+const CLASSIC_SINGLE_ROLES = {
+  子: '儿子', 女: '女儿', 孙: '孙子', 妻: '妻子', 母: '母亲', 父: '父亲', 兄: '哥哥', 弟: '弟弟', 姐: '姐姐', 妹: '妹妹',
+  侄: '侄子', 甥: '外甥', 婿: '女婿', 媳: '儿媳', 徒: '徒弟', 师: '师父'
+};
+// 成对关系词对两端的性别限定：[from, to]；null 表示该端不定。「夫妻」类用 OPPOSITE 单独处理（两端相反）。
+const PAIR_ROLE_GENDER = {
+  父子: ['男', '男'], 父女: ['男', '女'], 母子: ['女', '男'], 母女: ['女', '女'],
+  兄弟: ['男', '男'], 姐妹: ['女', '女'], 姐弟: ['女', '男'], 兄妹: ['男', '女'],
+  叔侄: ['男', null]
+};
+const SPOUSE_PAIR_ROLES = new Set(['夫妻', '夫妇', '未婚夫妻', '未婚夫妇']);
+
+function readerGenderOf(p) {
+  const g = p && p.gender;
+  return g === '男' || g === '女' ? g : '';
+}
+
+function genderFromName(name) {
+  const s = String(name || '').trim();
+  if (!s) return '';
+  for (const suf of FEMALE_NAME_SUFFIXES) if (s.endsWith(suf)) return '女';
+  for (const suf of MALE_NAME_SUFFIXES) if (s.endsWith(suf)) return '男';
+  // 看名字用字（三字名去掉姓，连二字名一起看：湘云 → 湘为女字，黛玉 → 黛为女字）。
+  const chars = s.length >= 2 ? s.slice(1).split('') : [s.slice(-1)];
+  let female = 0;
+  let male = 0;
+  for (const ch of chars) {
+    if (FEMALE_NAME_TAILS.has(ch)) female++;
+    else if (MALE_NAME_TAILS.has(ch)) male++;
+  }
+  if (female > male) return '女';
+  if (male > female) return '男';
+  return '';
+}
+
+function inferGenderFromRels(name, rels) {
+  const target = norm(name);
+  let male = 0;
+  let female = 0;
+  for (const r of rels || []) {
+    const role = norm(r.role);
+    if (!role) continue;
+    if (norm(r.to) === target) {
+      if (GENDER_MALE_ROLES.has(role)) male++;
+      else if (GENDER_FEMALE_ROLES.has(role)) female++;
+    }
+    if (norm(r.from) === target && GENDER_SPOUSE_OPPOSITE[role]) {
+      if (GENDER_SPOUSE_OPPOSITE[role] === '男') male++;
+      else female++;
+    }
+  }
+  if (male > female) return '男';
+  if (female > male) return '女';
+  return '';
+}
+
+// 给一批人物逐个定性别：资料包 > 关系称呼投票 > 名字用字；再用关系两端传递（父子/夫妻/兄妹等成对关系词、
+// 配偶称呼）迭代补齐，推不出的才留空。
+function inferPeopleGenderMap(people, rels, pack) {
+  const out = {};
+  const names = new Set();
+  for (const p of people || []) {
+    const name = p && p.name;
+    if (!name) continue;
+    names.add(name);
+    let g = (pack && pack.genders && (pack.genders[name] || pack.genders[norm(name)])) || '';
+    if (g !== '男' && g !== '女') g = inferGenderFromRels(name, rels);
+    if (!g) g = genderFromName(name);
+    out[name] = g || '';
+  }
+  const list = (rels || []).map((r) => ({ from: norm(r.from), role: norm(r.role), to: norm(r.to) }));
+  const set = (n, g) => {
+    if (!names.has(n) || out[n] || (g !== '男' && g !== '女')) return false;
+    out[n] = g;
+    return true;
+  };
+  for (let round = 0; round < 6; round++) {
+    let changed = false;
+    for (const r of list) {
+      if (r.from === r.to) continue;
+      const hasFrom = names.has(r.from);
+      const hasTo = names.has(r.to);
+      if (!hasFrom && !hasTo) continue;
+      if (hasFrom && hasTo) {
+        const pg = PAIR_ROLE_GENDER[r.role];
+        if (pg) {
+          if (set(r.from, pg[0])) changed = true;
+          if (set(r.to, pg[1])) changed = true;
+        }
+        if (SPOUSE_PAIR_ROLES.has(r.role)) {
+          const ga = out[r.from];
+          const gb = out[r.to];
+          if (ga && !gb) { if (set(r.to, ga === '男' ? '女' : '男')) changed = true; }
+          if (gb && !ga) { if (set(r.from, gb === '男' ? '女' : '男')) changed = true; }
+        }
+      }
+      if (hasTo && !out[r.to]) {
+        if (GENDER_MALE_ROLES.has(r.role)) { if (set(r.to, '男')) changed = true; }
+        else if (GENDER_FEMALE_ROLES.has(r.role)) { if (set(r.to, '女')) changed = true; }
+      }
+      if (hasFrom && !out[r.from] && GENDER_SPOUSE_OPPOSITE[r.role]) {
+        if (set(r.from, GENDER_SPOUSE_OPPOSITE[r.role])) changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return out;
+}
+
+// —— 通用自动别称（1.10.0）——
+// 三字姓名（姓 + 二字名）在正文里常单独以二字名出现：贾宝玉 → 宝玉、林黛玉 → 黛玉、薛宝钗 → 宝钗。
+// 两种情况：
+//  ① 正文里有一个「压倒性」的三字全名（林黛玉 240 次 vs 黛玉 520 次）→ 把二字名并到全名上（别称）；
+//  ② 全名很少见、二字名反而常单独作人物出现（宝玉道、袭人道，几乎不写贾宝玉/花袭人）→ 把二字名
+//     本身提升为独立人物（避免误并到「向宝玉」这类「介词 + 二字名」的假全名上）。
+// 「夫人 / 姑娘 / 出来」这类称谓词与常用词不参与。只用于计数合并、归一关系两端与「交谈」共现，不改原文。
+const PREP_HEAD_CHARS = '向于同和与跟对给把被让替朝往冲为';
+const ALIAS_CTX = '说道问答曰笑看听闻见望叫喊喝叹怒惊命令率拜退进来去回走出入站坐唱哭';
+const ALIAS_GIVEN_STOP = new Set([
+  '夫人', '太太', '姑娘', '小姐', '老爷', '公子', '少爷', '奶奶', '爷爷', '嬷嬷', '丫鬟', '丫头', '娘娘', '公主',
+  '王妃', '王后', '皇后', '皇帝', '王爷', '太子', '掌柜', '大人', '将军', '先生', '娘子', '相公', '官人', '师父', '师傅',
+  '徒弟', '弟子', '师兄', '师弟', '师姐', '师妹', '兄弟', '姐妹', '哥哥', '姐姐', '弟弟', '妹妹', '师叔', '师伯', '师祖',
+  '长老', '掌门', '帮主', '盟主', '教主', '宗主', '家主', '城主', '谷主', '门主', '陛下', '殿下', '阁下'
+]);
+function buildAutoAliases(raw, refined, existing) {
+  const aliases = new Map();
+  const promoted = new Map();
+  const taken = new Set(existing ? Array.from(existing.keys()) : []);
+  // 只看出现次数靠前的 80 个三字候选，控制长篇（上千万字）里的扫描开销。
+  const pool = Array.from(refined.counts.entries())
+    .filter(([n, c]) => n.length === 3 && c >= 3)
+    .sort((a, b) => b[1] - a[1]).slice(0, 80);
+  const seenGiven = new Set();
+  for (const [name] of pool) {
+    if (aliases.size + promoted.size >= 40) break;
+    const given = name.slice(1);
+    if (seenGiven.has(given)) continue;
+    seenGiven.add(given);
+    if (NAME_STOPWORDS.has(given) || ALIAS_GIVEN_STOP.has(given) || (given in BUILTIN_RELATIONS)) continue;
+    // 含虚词/代词/常用动词的二字名不是称呼（听见、说话、二人、自己、出来…），不参与合并或提升。
+    if (/[的了着是们吗呢吧啊呀听说问答道笑想觉知来去出进回上下里外这那自己你我他她它也都就还只便却又很太更最不没有在和与跟同向于把被让给对向从到一二三四五六七八九十两几多么些]/.test(given)) continue;
+    // 数「单独出现」次数（排除完整姓名里的那部分），同时统计「二字名 + 说/道/：」这种强人物语境。
+    let alone = 0;
+    let afterHits = 0;
+    let inCtx = 0;
+    for (let i = raw.indexOf(given); i >= 0; i = raw.indexOf(given, i + 1)) {
+      if (i > 0 && raw[i - 1] === name[0] && raw.slice(i - 1, i + 2) === name) continue;
+      alone++;
+      const before = raw[i - 1] || '';
+      const after = raw.slice(i + 2, i + 4);
+      const strong = after[0] === '：' || after[0] === ':' || (after[0] && ALIAS_CTX.includes(after[0]))
+        || (after[1] && ALIAS_CTX.includes(after[1]));
+      if (strong) afterHits++;
+      if (strong || /[，。！？；、：\s「」『』“”"]/.test(before)) inCtx++;
+    }
+    if (alone < 3 || inCtx < 2) continue;
+    if (taken.has(given)) continue;
+    // 同名的三字候选里谁最像真名：取出现次数最多的，且要占到二字名单独出现次数的 6% 以上、并明显甩开第二名。
+    const cands = Array.from(refined.counts.entries())
+      .filter(([n]) => n.length === 3 && n.slice(1) === given)
+      .sort((a, b) => b[1] - a[1]);
+    const best = cands[0];
+    const second = cands[1];
+    const confident = best && best[1] >= Math.max(5, alone * 0.06) && (!second || best[1] >= second[1] * 1.5);
+    if (confident) {
+      aliases.set(given, best[0]);
+      taken.add(given);
+      for (const [n] of cands) {
+        if (n !== best[0] && PREP_HEAD_CHARS.includes(n[0]) && n.slice(1) === given) {
+          refined.counts.delete(n);
+          refined.canonical.set(n, best[0]);
+        }
+      }
+      continue;
+    }
+    // 没有可信的全名：二字名本身常作人物出现（后接说/道/：≥2 次）才提升为独立人物。
+    if (afterHits < 2) continue;
+    if (refined.counts.has(given) && (refined.counts.get(given) || 0) > alone) continue;
+    promoted.set(given, alone);
+    refined.counts.set(given, alone);
+    taken.add(given);
+    // 「向宝玉 / 和袭人」这类「介词 + 二字名」的假候选并回二字名。
+    for (const [n] of cands) {
+      if (PREP_HEAD_CHARS.includes(n[0]) && n.slice(1) === given) {
+        refined.counts.delete(n);
+        refined.canonical.set(n, given);
+      }
+    }
+  }
+  return { aliases, promoted };
+}
+
+// —— 通用关系资料导入（1.10.0）——
+// 不联网、不绑定某本小说：把百科 / AI 整理好的关系文字解析成人物与关系，供读者页「导入关系资料」使用。
+// 支持：①「甲 称呼 乙」一行一条（空格 / 逗号 / 横线 / 冒号 / 箭头分隔）；②「甲（男）」列表与「男性：…」「女性：…」；
+// ③「甲：父 某某，母 某某，妻 某某」这种小传式；④ 常见关系句子；⑤ JSON 数组或 { "甲": { "称呼": "乙" } }。
+const IMPORT_ROLE_WORDS = (() => {
+  const set = new Set();
+  for (const k of Object.keys(BUILTIN_RELATIONS)) set.add(k);
+  for (const k of Object.keys(EXT_ROLE_ALIASES)) set.add(k);
+  for (const k of Object.keys(CLASSIC_SINGLE_ROLES)) set.add(k);
+  ['夫妻', '父子', '母子', '父女', '母女', '兄弟', '姐妹', '姐弟', '兄妹', '恋人', '情侣', '未婚夫妻', '朋友', '好友', '闺蜜', '同学', '同事', '搭档', '战友', '盟友', '同门', '师徒', '主仆', '君臣', '堂亲', '表亲', '亲家', '妯娌', '连襟', '对手', '仇人', '上下级', '邻居', '室友']
+    .forEach((k) => set.add(k));
+  return Array.from(set).sort((a, b) => b.length - a.length);
+})();
+const IMPORT_ROLE_RE = new RegExp('^(?:' + IMPORT_ROLE_WORDS.map(escapeRegExp).join('|') + ')');
+const IMPORT_NON_NAMES = new Set(['人物', '角色', '人物表', '主要人物', '出场人物', '关系', '人物关系', '关系表', '男性', '女性', '男生', '女生', '男', '女', '备注', '说明', '格式', '要求']);
+function normalizeImportRole(role) {
+  const r = norm(role).replace(/^[：:\-—–→>=\s]+|[：:\-—–→>=\s]+$/g, '');
+  return EXT_ROLE_ALIASES[r] || CLASSIC_SINGLE_ROLES[r] || r;
+}
+// AI 的回答常带 Markdown：**加粗**、`代码`、# 标题、> 引用、- 列表、<br>。先统一剥掉，免得整行解析不了。
+function stripMarkdownMarks(s) {
+  return String(s || '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]{1,30}>/g, '')
+    .replace(/[*_`~]+/g, '')
+    .replace(/^[#>\s]+/, '');
+}
+function stripImportGender(raw) {
+  let s = norm(raw);
+  let gender = '';
+  const m = s.match(/[（(\[【]\s*(男|女|男性|女性|男主|女主)(?:[，,、\s][^）)\]】]{0,12})?\s*[）)\]】]\s*$/);
+  if (m) { gender = /女/.test(m[1]) ? '女' : '男'; s = s.slice(0, m.index); }
+  return { name: s.trim(), gender };
+}
+function cleanImportName(raw) {
+  let s = stripMarkdownMarks(norm(raw)).replace(/^[-*•·\d.、)）\s]+/, '').replace(/[。.!！?？；;，,、：:\s]+$/g, '').trim();
+  // 先认性别（「宝玉（男）」），再去引号书名号，顺序反了会把「）」先剥掉导致性别丢失。
+  s = s.replace(/^[「『“"'《【]+/, '').replace(/[」』”"'》】]+$/, '').trim();
+  const g = stripImportGender(s);
+  s = g.name;
+  // 去掉不是性别的尾注：「许七安（主角）」「王夫人（贾政之妻）」这类，关系交给别的规则，名字只留「许七安」。
+  let guard = 0;
+  while (guard++ < 2 && /[（(][^（）()]{1,14}[)）]\s*$/.test(s)) s = s.replace(/[（(][^（）()]{1,14}[)）]\s*$/, '');
+  s = s.replace(/^[「『“"'《【\[(（]+/, '').replace(/[」』”"'》】\])）]+$/, '').trim();
+  s = s.replace(/[。.!！?？；;，,]+$/g, '').trim();
+  return { name: s, gender: g.gender };
+}
+function parseRoleNameSeg(seg) {
+  let s = norm(seg).replace(/^[-*•·\s]+/, '').replace(/[。.!！?？；;，,]+$/g, '').trim();
+  if (!s) return null;
+  const m = s.match(IMPORT_ROLE_RE);
+  if (!m) return null;
+  const role = normalizeImportRole(m[0]);
+  let rest = s.slice(m[0].length).replace(/^[\s:：]+/, '').replace(/^(?:是|为|叫|名叫|叫做|叫做的)/, '').trim();
+  const g = stripImportGender(rest);
+  if (!g.name || g.name.length > 8 || /[：:，,。；;]/.test(g.name)) return null;
+  return { role, to: g.name, toGender: g.gender };
+}
+// AI 提示词里带示例行「人物甲 父亲 人物丙」：万一用户把提示词本身粘回导入框，
+// 不能把这些示例当成真实关系（拒绝以示例冒充实测）。
+function looksLikeImportPrompt(text) {
+  const s = String(text || '');
+  if (/请联网帮我整理小说|本书已抽到的人物|关系两端只用上面已抽到的名字/.test(s)) return true;
+  return /要求：/.test(s) && /不要编造|每行一条关系/.test(s);
+}
+function parseRelationNotes(text) {
+  const peopleMap = new Map();
+  const rels = [];
+  const seen = new Set();
+  if (looksLikeImportPrompt(text)) return { people: [], rels: [], blocked: 'prompt' };
+  const notePerson = (raw, gender) => {
+    const c = cleanImportName(raw);
+    let name = c.name;
+    let g = gender || c.gender || '';
+    if (!name || name.length > 8 || IMPORT_NON_NAMES.has(name)) return '';
+    if (!/^[\u4e00-\u9fa5A-Za-z·•.]+$/.test(name)) return '';
+    if (!peopleMap.has(name)) peopleMap.set(name, '');
+    if (g && !peopleMap.get(name)) peopleMap.set(name, g);
+    return name;
+  };
+  const noteRel = (fromRaw, roleRaw, toRaw) => {
+    const a = cleanImportName(fromRaw);
+    const b = cleanImportName(toRaw);
+    const role = normalizeImportRole(roleRaw);
+    if (!a.name || !b.name || a.name === b.name || !role) return false;
+    if (IMPORT_NON_NAMES.has(a.name) || IMPORT_NON_NAMES.has(b.name) || IMPORT_NON_NAMES.has(role)) return false;
+    if (a.name.length > 8 || b.name.length > 8) return false;
+    if (!/^[\u4e00-\u9fa5A-Za-z·•.]+$/.test(a.name) || !/^[\u4e00-\u9fa5A-Za-z·•.]+$/.test(b.name)) return false;
+    const key = a.name + '|' + role + '|' + b.name;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    notePerson(a.name, a.gender);
+    notePerson(b.name, b.gender);
+    rels.push({ from: a.name, role, to: b.name });
+    return true;
+  };
+  const src = String(text || '').replace(/\r\n?/g, '\n').trim();
+  if (!src) return { people: [], rels: [] };
+  // ① JSON
+  if (/^[\[{]/.test(src)) {
+    try {
+      const data = JSON.parse(src);
+      const arr = Array.isArray(data) ? data : (Array.isArray(data.relations) ? data.relations : null);
+      if (Array.isArray(data && data.people)) {
+        for (const p of data.people) {
+          if (typeof p === 'string') notePerson(p, '');
+          else if (p && p.name) notePerson(p.name, p.gender || '');
+        }
+      }
+      if (arr) {
+        for (const it of arr) {
+          if (Array.isArray(it) && it.length >= 3) noteRel(it[0], it[1], it[2]);
+          else if (it && typeof it === 'object') noteRel(it.from || it.a || it.source || it.甲, it.role || it.rel || it.r || it.relation || it.称呼, it.to || it.b || it.target || it.乙);
+        }
+      } else if (data && typeof data === 'object' && !Array.isArray(data)) {
+        for (const from of Object.keys(data)) {
+          if (from === 'people' || from === 'relations') continue;
+          const v = data[from];
+          if (!v || typeof v !== 'object') continue;
+          if (Array.isArray(v)) {
+            for (const it of v) {
+              if (Array.isArray(it) && it.length >= 2) noteRel(from, it[0], it[1]);
+              else if (it && typeof it === 'object') noteRel(from, it.role || it.rel || it.r, it.to || it.name || it.target);
+            }
+          } else {
+            for (const role of Object.keys(v)) {
+              if (/^(?:性别|gender|sex)$/i.test(role)) { notePerson(from, String(v[role]).trim()); continue; }
+              if (role === '男' || role === '女') continue;
+              const targets = Array.isArray(v[role]) ? v[role] : [v[role]];
+              for (const t of targets) if (typeof t === 'string') noteRel(from, role, t);
+            }
+          }
+        }
+      }
+      if (rels.length || peopleMap.size) return { people: Array.from(peopleMap, ([name, gender]) => ({ name, gender })), rels };
+    } catch (e) { /* 不是 JSON，继续按文本解析 */ }
+  }
+  // ② 逐行文本
+  const lines = src.split('\n').map((l) => l.trim()).filter(Boolean);
+  // 括注式小传的逆称呼：B 的 X 是 A → A 对 B 的称呼（「许七安（许平峰之子）」→ 许七安 父亲 许平峰）。
+  const PAREN_INV = { 子: '父亲', 女: '父亲', 父: '儿子', 母: '儿子', 妻: '丈夫', 夫: '妻子', 兄: '弟弟', 弟: '哥哥', 姐: '妹妹', 妹: '姐姐', 婿: '岳父', 媳: '婆婆' };
+  for (let rawLine of lines) {
+    if (/^(?:\/\/)/.test(rawLine)) continue;
+    // AI 常用 Markdown 输出（**加粗**、# 标题、> 引用、- 编号列表、表格），先统一剥成朴素文本。
+    let line = stripMarkdownMarks(rawLine).trim();
+    if (!line) continue;
+    // Markdown 表格行：| 甲 | 父亲 | 乙 |（表头、分隔行自动跳过）
+    if (line.includes('|')) {
+      const cells = line.split('|').map((x) => x.trim()).filter((x) => x && !/^[-:—\s]+$/.test(x));
+      const first = cells.length ? cleanImportName(cells[0]).name : '';
+      if (cells.length && IMPORT_NON_NAMES.has(first)) continue;
+      if (cells.length === 2) continue;
+      if (cells.length === 3) { if (noteRel(cells[0], cells[1], cells[2])) continue; }
+      if (cells.length === 4) {
+        if (noteRel(cells[0], cells[1], cells[2])) { if (/^(男|女)$/.test(cells[3])) notePerson(cells[2], cells[3]); continue; }
+        if (noteRel(cells[0], cells[2], cells[1])) continue;
+      }
+    }
+    // 性别段落：男性：… / 女性：…
+    let m = line.match(/^(?:男性|男生|男)[:：]\s*(.+)$/);
+    if (m) { m[1].split(/[、，,;；\s]+/).filter(Boolean).forEach((x) => notePerson(x, '男')); continue; }
+    m = line.match(/^(?:女性|女生|女)[:：]\s*(.+)$/);
+    if (m) { m[1].split(/[、，,;；\s]+/).filter(Boolean).forEach((x) => notePerson(x, '女')); continue; }
+    // 人物段落标题：人物：甲（男）、乙（女）… 或单独的「人物：」
+    m = line.match(/^(?:人物|角色|主要人物|人物表|出场人物)[:：]\s*(.*)$/);
+    if (m) {
+      if (m[1].trim()) m[1].split(/[、，,;；\s]+/).filter(Boolean).forEach((x) => notePerson(x, ''));
+      continue;
+    }
+    if (/^(?:关系|人物关系|关系表|备注|说明)[:：]?\s*$/.test(line)) continue;
+    line = line.replace(/^[-*•·]\s*/, '').replace(/^\d+[.、)）]\s*/, '').trim();
+    if (!line) continue;
+    // 小传式：甲：父 某某，母 某某，妻 某某
+    let done = false;
+    m = line.match(/^([^：:，,。；;]{1,8})[：:]\s*(.+)$/);
+    if (m && !/^(?:人物|角色|男性|女性|男|女|关系|备注|说明)$/.test(m[1].trim())) {
+      const head = notePerson(m[1], '');
+      if (head) {
+        const segs = m[2].split(/[，,；;、]\s*/).map((x) => x.trim()).filter(Boolean);
+        let hit = 0;
+        for (const seg of segs) {
+          const parsed = parseRoleNameSeg(seg);
+          if (!parsed) continue;
+          if (parsed.toGender) notePerson(parsed.to, parsed.toGender);
+          if (noteRel(head, parsed.role, parsed.to)) hit++;
+        }
+        if (hit) continue;
+      }
+    }
+    // 括注式小传：许七安（许平峰之子）／许七安（许平峰之子、李茹之孙）
+    m = line.match(/^([^（(：:]{1,8})[（(]([^（）()]{1,40})[）)]\s*$/);
+    if (m) {
+      const owner = notePerson(m[1], '');
+      let hit = 0;
+      for (const seg of m[2].split(/[、，,；;\s]+/).filter(Boolean)) {
+        const pm = seg.match(/^([\u4e00-\u9fa5A-Za-z·]{1,8})之(子|女|父|母|妻|夫|兄|弟|姐|妹|婿|媳)$/);
+        if (!pm) continue;
+        const cover = notePerson(pm[1], '');
+        if (owner && cover && noteRel(owner, PAREN_INV[pm[2]], cover)) hit++;
+      }
+      if (hit) continue;
+    }
+    // 结构化三元组：甲 称呼 乙（空格 / 逗号 / 横线 / 冒号 / 箭头 / 制表符分隔）
+    const parts = line.replace(/[。.!！?？]+$/, '').split(/\s*(?:->|→|=>|——|—|--|-|－|\||｜|,|，|;|；|、|：|:|\t|\s+)\s*/).filter(Boolean);
+    if (parts.length === 3) {
+      if (noteRel(parts[0], parts[1], parts[2])) continue;
+    } else if (parts.length === 4 && /^男$|^女$/.test(parts[3])) {
+      if (noteRel(parts[0], parts[1], parts[2])) { notePerson(parts[2], parts[3]); continue; }
+    }
+    // 常见关系句子
+    const R = '(' + IMPORT_ROLE_WORDS.map(escapeRegExp).join('|') + ')';
+    const N = '([\\u4e00-\\u9fa5A-Za-z·•.]{2,6}?)';
+    const s = line.replace(/[。.!！?？]+$/, '');
+    let sm;
+    if ((sm = s.match(new RegExp(`^${N}(?:是|就是|便是|乃|为|系|原是|本是)${N}的${R}$`)))) { if (noteRel(sm[2], sm[3], sm[1])) continue; }
+    if ((sm = s.match(new RegExp(`^${N}的${R}(?:是|就是|便是|叫|名叫|叫做)${N}$`)))) { if (noteRel(sm[1], sm[2], sm[3])) continue; }
+    if ((sm = s.match(new RegExp(`^${N}(?:和|与|跟|同)${N}(?:是|为|乃)?${R}$`)))) { if (noteRel(sm[1], sm[3], sm[2])) continue; }
+    if ((sm = s.match(new RegExp(`^${N}娶了?${N}$`)))) { if (noteRel(sm[1], '妻子', sm[2])) continue; }
+    if ((sm = s.match(new RegExp(`^${N}嫁给(?:了)?${N}$`)))) { if (noteRel(sm[1], '丈夫', sm[2])) continue; }
+    if ((sm = s.match(new RegExp(`^${N}拜${N}为师$`)))) { if (noteRel(sm[1], '师父', sm[2])) continue; }
+    if ((sm = s.match(new RegExp(`^${N}收${N}为徒$`)))) { if (noteRel(sm[1], '徒弟', sm[2])) continue; }
+    // 单独一行人名（人物清单竖排）
+    const solo = stripImportGender(s);
+    if (solo.name && !IMPORT_NON_NAMES.has(solo.name) && !IMPORT_ROLE_RE.test(solo.name) && /^[\u4e00-\u9fa5A-Za-z·•.]{1,8}$/.test(solo.name) && !/[的是在了和与跟同把被给向对从到]/.test(solo.name)) {
+      notePerson(solo.name, solo.gender);
+    }
+  }
+  return { people: Array.from(peopleMap, ([name, gender]) => ({ name, gender })), rels };
+}
+// 提示词带上「本书已抽到的 20 个人名」：AI 直接用这些名字，导入时才不会因为叫法不同而
+// 整条关系被 20 人上限丢掉（例：初筛是「肖书记」，AI 写成「肖建国」就会对不上）。
+const IMPORT_TITLE_TAILS = /(?:书记|厂长|部长|经理|主任|老师|先生|小姐|大爷|大娘|师傅|师父|老板|总|哥|姐|爷|嫂|婶|叔|伯|婆|氏|大人|掌门|长老|公子|姑娘)$/;
+function alignImportName(name, people) {
+  const n = norm(name);
+  if (!n || n.length < 2) return '';
+  const list = (people || []).map((p) => norm(p && p.name)).filter(Boolean);
+  if (list.includes(n)) return n;
+  const strip = (s) => s.replace(IMPORT_TITLE_TAILS, '');
+  const sn = strip(n);
+  const exact = list.filter((x) => x === sn || strip(x) === n || (sn.length >= 2 && strip(x) === sn));
+  if (exact.length === 1) return exact[0];
+  const subs = list.filter((x) => x.length >= 2 && (x.includes(n) || n.includes(x)) && Math.abs(x.length - n.length) <= 2);
+  if (subs.length === 1) return subs[0];
+  if (subs.length > 1) {
+    // 「苟厂长」同时含「苟厂」与「厂长」：中文姓名以姓开头，前缀命中优先。
+    const starts = subs.filter((x) => n.startsWith(x));
+    if (starts.length === 1) return starts[0];
+    const maxLen = Math.max.apply(null, subs.map((x) => x.length));
+    const longest = subs.filter((x) => x.length === maxLen);
+    if (longest.length === 1) return longest[0];
+  }
+  return '';
+}
+function buildRelationImportPrompt(book, people) {
+  const b = norm(book) || '这本小说';
+  const names = (people || []).map((p) => norm(p && p.name)).filter(Boolean).slice(0, READER_MAX_PEOPLE);
+  const cast = names.length ? [
+    `本书已抽到的人物（请直接沿用这些名字，不要改成全名、别称或职务全称；明显不是人名的词忽略即可）：`,
+    names.join('、')
+  ] : [];
+  return [
+    `请联网帮我整理小说《${b}》的主要人物关系，按下面格式输出，不要解释、不要多余内容：`,
+    ...cast,
+    '人物：',
+    '人物甲（男）',
+    '人物乙（女）',
+    '……（最多 20 个主要人物，每人一行，括号里标性别）',
+    '关系：',
+    '人物甲 父亲 人物丙',
+    '人物乙 夫妻 人物甲',
+    '……',
+    '要求：',
+    '1. 每行一条关系，格式是「甲 称呼 乙」，称呼写甲对乙的称呼（如 父亲/母亲/儿子/女儿/哥哥/姐姐/弟弟/妹妹/师父/徒弟/朋友/恋人/夫妻/领导/下属 等）；',
+    '2. 夫妻、兄弟、姐妹、父子这类成对关系也照写，如「许七安 夫妻 临安」；',
+    '3. 只写原作里明确的关系，不要编造；不确定的可以不写；',
+    '4. 最多 20 个人物，优先写主角和与他们关系最近的人。',
+    names.length
+      ? '5. 关系两端只用上面已抽到的名字（人物清单里也可以给这些名字补性别）；确有遗漏再另起一行写「新增：名字（男/女）」，但人数已满时新增会被忽略。'
+      : '5. 每行一条关系，不要写成句子或表格。'
+  ].join('\n');
+}
+
+// 读者矩阵的纯数据模型（渲染与单测共用）：
+// layout = 'cross' 男女交叉（行 = 女性，列 = 男性）；'full' 完整方阵；空 / 'auto' 自动
+// （勾选的人全部标了性别且男女都有 → cross，否则 full）。
+// cells[i][j] 为 { pair, term, level } 或 null；cross 模式下不进交叉表的同性 / 未定性别关系汇总在 rest。
+function buildReaderMatrixModel(people, rels, layout) {
+  const kept = (people || []).filter((p) => p && norm(p.name));
+  const activeRels = (rels || []).filter((r) => r && r.keep !== false && norm(r.role));
+  const female = kept.filter((p) => readerGenderOf(p) === '女');
+  const male = kept.filter((p) => readerGenderOf(p) === '男');
+  const unknown = kept.filter((p) => !readerGenderOf(p));
+  const canCross = female.length > 0 && male.length > 0;
+  let mode = layout === 'cross' || layout === 'full' ? layout : 'auto';
+  let fallback = false;
+  if (mode === 'auto') mode = (canCross && unknown.length === 0) ? 'cross' : 'full';
+  if (mode === 'cross' && !canCross) { mode = 'full'; fallback = true; }
+  const rows = mode === 'cross' ? female : kept;
+  const cols = mode === 'cross' ? male : kept;
+  // 一对人物之间的关系：行→列、列→行 分开收集，展示时合并去重。
+  const between = (a, b) => {
+    const fwd = [];
+    const bwd = [];
+    for (const r of activeRels) {
+      const from = norm(r.from);
+      const to = norm(r.to);
+      const role = norm(r.role);
+      if (!role) continue;
+      if (from === a && to === b) { if (!fwd.includes(role)) fwd.push(role); }
+      else if (from === b && to === a) { if (!bwd.includes(role)) bwd.push(role); }
+    }
+    const merged = fwd.concat(bwd.filter((x) => !fwd.includes(x)));
+    return { fwd, bwd, merged };
+  };
+  const makeCell = (p, q) => {
+    if (p === q) return null;
+    const pair = between(norm(p.name), norm(q.name));
+    if (!pair.merged.length) return null;
+    const term = pairTermOf(pair.merged);
+    return { pair, term, level: intimacyLevelOf(term, pair.merged) };
+  };
+  const cells = rows.map((p) => cols.map((q) => makeCell(p, q)));
+  const restMap = new Map();
+  let filled = 0;
+  for (const row of cells) for (const c of row) if (c) filled++;
+  if (mode === 'cross') {
+    for (let i = 0; i < kept.length; i++) {
+      for (let j = i + 1; j < kept.length; j++) {
+        const a = kept[i];
+        const b = kept[j];
+        const ga = readerGenderOf(a);
+        const gb = readerGenderOf(b);
+        // 已经在上面的交叉表里（女 × 男）就不重复列。
+        if ((ga === '女' && gb === '男') || (ga === '男' && gb === '女')) continue;
+        const c = makeCell(a, b);
+        if (!c) continue;
+        let item = restMap.get(c.term);
+        if (!item) { item = { term: c.term, level: c.level, pairs: [] }; restMap.set(c.term, item); }
+        item.level = Math.max(item.level, c.level);
+        item.pairs.push([a.name, b.name]);
+      }
+    }
+  }
+  const rest = Array.from(restMap.values()).sort((a, b) => b.level - a.level || b.pairs.length - a.pairs.length);
+  const restPairs = rest.reduce((n, x) => n + x.pairs.length, 0);
+  return { mode, canCross, fallback, female, male, unknown, rows, cols, cells, filled, rest, restPairs };
+}
+
 function intimacyLevelOf(term, roles) {
   const parts = String(term || '').split(/[\/、]/).map((x) => x.trim()).filter(Boolean);
   const list = parts.concat((roles || []).map((x) => String(x).trim()).filter(Boolean));
@@ -1783,29 +2510,31 @@ class RelationHelper extends obsidian.Plugin {
 
   // 别称映射：设置里的 JSON 对象 {"贾宝玉": ["宝玉", "怡红公子"]}。
   // 只用于出场次数合并与关系抽取时的名字归一，不改写原文，读者看到的依据仍是原句。
-  buildAliasMap() {
+  buildAliasMap(extraAliases) {
     const map = new Map();
-    const raw = String(this.settings.aliasesJson || '').trim();
-    if (!raw) return map;
-    let parsed;
-    try { parsed = JSON.parse(raw); } catch (e) { return map; }
-    if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') return map;
     const pairs = [];
-    for (const main of Object.keys(parsed)) {
-      const key = norm(main);
-      if (!key) continue;
-      const list = (Array.isArray(parsed[main]) ? parsed[main] : [parsed[main]])
-        .map(norm).filter((a) => a && a !== key);
-      for (const a of list) pairs.push([a, key]);
-    }
+    const collect = (parsed) => {
+      if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') return;
+      for (const main of Object.keys(parsed)) {
+        const key = norm(main);
+        if (!key) continue;
+        const list = (Array.isArray(parsed[main]) ? parsed[main] : [parsed[main]])
+          .map(norm).filter((a) => a && a !== key);
+        for (const a of list) pairs.push([a, key]);
+      }
+    };
+    const raw = String(this.settings.aliasesJson || '').trim();
+    if (raw) { try { collect(JSON.parse(raw)); } catch (e) { /* 设置里的 JSON 写错就当没有 */ } }
+    // 资料包自带的别称（如 许银锣 → 许七安）排在设置之后，用户设置优先。
+    if (extraAliases) collect(extraAliases);
     // 长别称优先，避免「公子」先于「怡红公子」被占用。
     pairs.sort((a, b) => b[0].length - a[0].length);
     for (const [a, key] of pairs) if (!map.has(a)) map.set(a, key);
     return map;
   }
 
-  applyAliasCounts(raw, refined) {
-    const map = this.buildAliasMap();
+  applyAliasCounts(raw, refined, mapOverride) {
+    const map = mapOverride || this.buildAliasMap();
     if (!map.size) return 0;
     let added = 0;
     for (const [alias, main] of map) {
@@ -1823,6 +2552,8 @@ class RelationHelper extends obsidian.Plugin {
 
   extractFromText(text) {
     const raw = String(text || '');
+    const pack = matchReaderPack(raw);
+    const aliasMapAll = this.buildAliasMap(pack && pack.aliases);
     const namePattern = `(?:${COMPOUND_SURNAMES.join('|')}|[${SINGLE_SURNAMES}])[\\u4e00-\\u9fa5]{1,2}`;
     const nameRe = new RegExp(namePattern, 'g');
     const counts = new Map();
@@ -1844,10 +2575,24 @@ class RelationHelper extends obsidian.Plugin {
         refined.counts.delete(name);
       }
     }
-    // 别称合并：把「宝玉」等叫法的出现次数并到主名上，并让关系抽取能把别名归一到主名。
+    // 「向贾蓉 / 于某某 / 和某某」这类「介词 + 已知人名」的假候选：去掉首字仍是候选人物时并回真名。
+    for (const name of Array.from(refined.counts.keys())) {
+      if (name.length < 3 || !PREP_HEAD_CHARS.includes(name[0])) continue;
+      const rest = name.slice(1);
+      if (!refined.counts.has(rest)) continue;
+      if ((refined.counts.get(name) || 0) > (refined.counts.get(rest) || 0)) continue;
+      refined.counts.set(rest, (refined.counts.get(rest) || 0) + (refined.counts.get(name) || 0));
+      refined.counts.delete(name);
+      refined.canonical.set(name, rest);
+    }
+    // 别称合并：设置 / 资料包 / 自动别名（宝玉、黛玉…）统一并入 aliasMapAll，
+    // 把别称出现次数并到主名上，并让关系抽取能把别名归一到主名。
     // 有别称表担保的主名不再受下面的「姓名语境」过滤，否则原文只写别名时主名会被误删。
-    const aliasProtected = new Set(this.buildAliasMap().values());
-    this.applyAliasCounts(raw, refined);
+    // 命中资料包时名单与关系都以资料包为准，不再做自动别称 / 二字名提升（省掉长篇里的大量匹配）。
+    const autoAlias = pack ? { aliases: new Map(), promoted: new Map() } : buildAutoAliases(raw, refined, aliasMapAll);
+    for (const [a, main] of autoAlias.aliases) if (!aliasMapAll.has(a)) aliasMapAll.set(a, main);
+    const aliasProtected = new Set(aliasMapAll.values());
+    this.applyAliasCounts(raw, refined, aliasMapAll);
     // 姓名语境：只保留至少一次出现在「说/道/问/：」等语境里的候选。
     // 这一条能一次性滤掉「许多/于你/任务/高台上」这类常用词，代价是极少提及的配角会被误杀。
     const CTX = '说道问答曰笑看听闻见望叫喊喝叹怒惊命令率拜退进来去回走出入站坐唱哭';
@@ -1862,19 +2607,102 @@ class RelationHelper extends obsidian.Plugin {
     };
     // 关系句两端的人名无条件保留：它们可能只出现在「A 的 B 是 C」里。
     const rolePattern = this.rolePattern || buildRolePattern(BUILTIN_RELATIONS);
-    const p1 = new RegExp(`(${namePattern})的(${rolePattern})是(${namePattern})`, 'g');
-    const p2 = new RegExp(`(${namePattern})是(${namePattern})的(${rolePattern})`, 'g');
+    // 扩展称呼（长子/胞妹/夫人/恩师…）并入称呼正则；命中的词再归一到标准称呼。
+    const roleExt = Object.keys(EXT_ROLE_ALIASES)
+      .filter((k) => EXT_ROLE_ALIASES[k] !== k && !(k in BUILTIN_RELATIONS))
+      .sort((a, b) => b.length - a.length).map(escapeRegExp);
+    const rolePat = roleExt.length ? `(?:${rolePattern}|${roleExt.join('|')})` : `(?:${rolePattern})`;
+    const canonRole = (t) => EXT_ROLE_ALIASES[t] || CLASSIC_SINGLE_ROLES[t] || t;
+    // 人物 token：正式姓名、自动别称（黛玉 / 宝钗…）与提升为独立人物的二字名（宝玉 / 袭人…）。长词在前。
+    const aliasAlt = Array.from(new Set(Array.from(aliasMapAll.keys()).concat(Array.from(autoAlias.promoted.keys()))))
+      .filter((a) => a.length >= 2)
+      .sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
+    const PN = aliasAlt ? `(?:${namePattern}|${aliasAlt})` : namePattern;
+    // 贪心的人名正则会把后面一个字也吞进来（「龙彪说」），按已知候选名单（含别称）回退到能对上的名字。
+    const resolveCounted = (rawName) => {
+      for (let L = Math.min(rawName.length, 4); L >= 2; L--) {
+        const c = rawName.slice(0, L);
+        if (refined.counts.has(c)) return c;
+        const a = aliasMapAll.get(c);
+        if (a && refined.counts.has(a)) return a;
+      }
+      return rawName;
+    };
+    // 成对关系词归一：去掉「亲/好/结拜/同门…」前缀，再合并同义词。
+    const PAIR_CANON = { 夫妇: '夫妻', 情侣: '恋人', 好友: '朋友', 死党: '朋友', 发小: '朋友', 未婚夫妻: '恋人', 未婚夫妇: '恋人' };
+    const canonPair = (w) => {
+      const s = String(w || '').replace(/^(?:同父异母|同母异父|结拜|孪生|双胞胎|同门|同窗|亲|好|把)/, '');
+      return PAIR_CANON[s] || s;
+    };
+    // 「的」字句式（白话）
+    const p1 = new RegExp(`(${PN})的(${rolePat})(?:是|就是|便是|乃是|即|为)(${PN})`, 'g');
+    const p2 = new RegExp(`(${PN})(?:是|就是|便是|原是|本是|乃是|乃|为|系|即|算是|也算)(${PN})的(${rolePat})`, 'g');
+    // p3 「A的X叫B」；p4 「A和B是夫妻/父子/同事…」；p4b 「A与B成亲/结拜/订婚」；p5 「A娶了B」；p6 「A嫁给了B」；
+    // p7 「A，B的X，」同位语；p8 「A的X B」同位语；p9 「A拜B为师 / A收B为徒」；p10 「A称B为X」。
+    const p3 = new RegExp(`(${PN})的(${rolePat})(?:叫做|叫作|名叫|名为|唤作|唤做|叫)(${PN})`, 'g');
+    const PAIR_BASE = '未婚夫妻|未婚夫妇|夫妻|夫妇|父子|父女|母子|母女|兄弟|姐妹|姐弟|兄妹|情侣|恋人|朋友|好友|闺蜜|同学|同事|搭档|战友|盟友|死党|发小|师徒|表亲|堂亲|亲家|妯娌|连襟';
+    const PAIR_PRE = '(?:同父异母|同母异父|结拜|孪生|双胞胎|同门|同窗|亲|好|把)?';
+    const p4 = new RegExp(`(${PN})(?:和|与|跟|同|及)(${PN})(?:是|为|乃|系|成为|成了|做|算是|当)(?:一对)?(${PAIR_PRE}(?:${PAIR_BASE}))`, 'g');
+    const p4b = new RegExp(`(${PN})(?:和|与|跟|同|及)(${PN})(成了亲|成亲|结婚|成婚|完婚|拜堂|定亲|订婚|结为夫妻|结为夫妇|结为兄弟|结为姐妹|义结金兰|结拜|喜结连理|喜结良缘)`, 'g');
+    const PAIR_VERB = { 成了亲: '夫妻', 成亲: '夫妻', 结婚: '夫妻', 成婚: '夫妻', 完婚: '夫妻', 拜堂: '夫妻', 结为夫妻: '夫妻', 结为夫妇: '夫妻', 喜结连理: '夫妻', 喜结良缘: '夫妻', 定亲: '恋人', 订婚: '恋人', 结为兄弟: '兄弟', 结为姐妹: '姐妹', 义结金兰: '兄弟', 结拜: '兄弟' };
+    const p5 = new RegExp(`(${PN})(?:迎娶了|迎娶|娶了|娶)(${PN})`, 'g');
+    const p5b = new RegExp(`(${PN})纳(?:了)?(${PN})(?:为妾|作妾|做妾|为妻|作妻|为二房|为姨太)`, 'g');
+    const p6 = new RegExp(`(${PN})(?:嫁给了|嫁给|嫁与|嫁入|嫁了|嫁|许配给|许配与|许配)(${PN})`, 'g');
+    const p7 = new RegExp(`(${PN})[，,](${PN})的(${rolePat})(?=[，。！？；、\\s]|$)`, 'g');
+    const p8 = new RegExp(`(${PN})的(${rolePat})(${PN})`, 'g');
+    const p9a = new RegExp(`(${PN})(?:叩拜|跪拜|拜|认|投)(${PN})(?:为师|为师父|做师父|为师门)`, 'g');
+    const p9b = new RegExp(`(${PN})(?:收|纳)(${PN})(?:为徒|为徒弟|做徒弟|为弟子|为徒儿|当徒弟|为亲传弟子|为入室弟子|为关门弟子)`, 'g');
+    const p10 = new RegExp(`(${PN})(?:称|唤|叫|管|称呼)(${PN})(?:为|做|作)?(${rolePat})`, 'g');
+    // 古汉语「之」字句式（红楼梦这类章回体）：c1「A之子B」；c2「A乃B之子」；c3「A，B之子也」。
+    const RX = '(子|女|孙|妻|母|父|兄|弟|姐|妹|侄|甥|婿|媳|徒|师)';
+    const c1 = new RegExp(`(${PN})之${RX}(${PN})`, 'g');
+    const c2 = new RegExp(`(${PN})(?:乃|为|系|即|便是|就是|原是|本是|正是|亦是|也是)(${PN})之${RX}`, 'g');
+    const c3 = new RegExp(`(${PN})[，,]\\s*(${PN})之${RX}(?:也)?`, 'g');
+    // 1.11.0 白话小说常见写法（都要求紧贴称呼词，宁缺毋滥）：
+    // p4c「A和B夫妻 / A与B父子俩 / A、B兄弟」；p8b「A的X，B」；p11「作为B的X，A」；
+    // p12「A有个X叫B / A育有一女B」；p13「A自己的X B」；p14「老大A、老二B」。
+    const KIN_PAIR = '未婚夫妻|未婚夫妇|夫妻|夫妇|父子|父女|母子|母女|兄弟|姐妹|姐弟|兄妹|情侣|恋人|师徒|表亲|堂亲';
+    const p4c = new RegExp(`(${PN})(?:和|与|跟|同|、)(${PN})(?:二人|俩|两个|这对)?(${PAIR_PRE}(?:${KIN_PAIR}))`, 'g');
+    const p8b = new RegExp(`(${PN})的(${rolePat})[，,]\\s*(${PN})`, 'g');
+    const p11 = new RegExp(`(?:作为|身为|做为)(${PN})的(${rolePat})[，,]?\\s*(${PN})`, 'g');
+    const p12 = new RegExp(`(${PN})(?:育有|生有|收养了?|领养了?|有个|有一个|有)(?:一个|个)?(${rolePat})[，,]?(?:名叫|名为|叫做|叫作|叫|名唤|唤作)?(${PN})`, 'g');
+    const p13 = new RegExp(`(${PN})(?:和|与|跟|同)?(?:带着|领着|携着|携|拉着|抱着|搂着)?自己的(${rolePat})(${PN})`, 'g');
+    const p14 = new RegExp(`(?:老大|长子|大哥)(${PN})[，,、;；\\s]{0,2}(?:老二|次子|二哥)(${PN})`, 'g');
     const rawRels = [];
     const relNames = new Set();
+    // 依据原句里被贪婪正则多吞的字要截掉（「钱七的下属周强很」→「钱七的下属周强」）。
+    const trimEv = (ev, rawTail, resolvedTail) => {
+      const extra = rawTail.length - resolvedTail.length;
+      return extra > 0 ? ev.slice(0, ev.length - extra) : ev;
+    };
+    const pushRel = (from, role, to, evidence) => {
+      rawRels.push({ from, role, to, evidence });
+      if (from) relNames.add(from);
+      if (to) relNames.add(to);
+    };
     let mm;
-    while ((mm = p1.exec(raw)) !== null) {
-      rawRels.push({ from: mm[1], role: mm[2], to: mm[3], evidence: mm[0] });
-      relNames.add(mm[1]); relNames.add(mm[3]);
-    }
-    while ((mm = p2.exec(raw)) !== null) {
-      rawRels.push({ from: mm[2], role: mm[3], to: mm[1], evidence: mm[0] });
-      relNames.add(mm[1]); relNames.add(mm[2]);
-    }
+    while ((mm = p1.exec(raw)) !== null) { const to = resolveCounted(mm[3]); pushRel(mm[1], canonRole(mm[2]), to, trimEv(mm[0], mm[3], to)); }
+    while ((mm = p2.exec(raw)) !== null) { const to = resolveCounted(mm[1]); pushRel(mm[2], canonRole(mm[3]), to, mm[0]); }
+    while ((mm = p3.exec(raw)) !== null) { const to = resolveCounted(mm[3]); pushRel(mm[1], canonRole(mm[2]), to, trimEv(mm[0], mm[3], to)); }
+    while ((mm = p4.exec(raw)) !== null) { pushRel(mm[1], canonPair(mm[3]), mm[2], mm[0]); }
+    while ((mm = p4b.exec(raw)) !== null) { pushRel(mm[1], PAIR_VERB[mm[3]] || mm[3], mm[2], mm[0]); }
+    while ((mm = p5.exec(raw)) !== null) { const to = resolveCounted(mm[2]); pushRel(mm[1], '妻子', to, trimEv(mm[0], mm[2], to)); }
+    while ((mm = p5b.exec(raw)) !== null) { const to = resolveCounted(mm[2]); pushRel(mm[1], '妻子', to, trimEv(mm[0], mm[2], to)); }
+    while ((mm = p6.exec(raw)) !== null) { const to = resolveCounted(mm[2]); pushRel(mm[1], '丈夫', to, trimEv(mm[0], mm[2], to)); }
+    while ((mm = p7.exec(raw)) !== null) { const to = resolveCounted(mm[1]); pushRel(mm[2], canonRole(mm[3]), to, mm[0]); }
+    while ((mm = p8.exec(raw)) !== null) { const to = resolveCounted(mm[3]); pushRel(mm[1], canonRole(mm[2]), to, trimEv(mm[0], mm[3], to)); }
+    while ((mm = p9a.exec(raw)) !== null) { const to = resolveCounted(mm[2]); pushRel(mm[1], '师父', to, trimEv(mm[0], mm[2], to)); }
+    while ((mm = p9b.exec(raw)) !== null) { const to = resolveCounted(mm[2]); pushRel(mm[1], '徒弟', to, trimEv(mm[0], mm[2], to)); }
+    while ((mm = p10.exec(raw)) !== null) { const to = resolveCounted(mm[2]); pushRel(mm[1], canonRole(mm[3]), to, mm[0]); }
+    while ((mm = c1.exec(raw)) !== null) { const to = resolveCounted(mm[3]); pushRel(mm[1], CLASSIC_SINGLE_ROLES[mm[2]] || mm[2], to, trimEv(mm[0], mm[3], to)); }
+    while ((mm = c2.exec(raw)) !== null) { const to = resolveCounted(mm[1]); pushRel(mm[2], CLASSIC_SINGLE_ROLES[mm[3]] || mm[3], to, mm[0]); }
+    while ((mm = c3.exec(raw)) !== null) { const to = resolveCounted(mm[1]); pushRel(mm[2], CLASSIC_SINGLE_ROLES[mm[3]] || mm[3], to, mm[0]); }
+    while ((mm = p4c.exec(raw)) !== null) { pushRel(mm[1], canonPair(mm[3]), mm[2], mm[0]); }
+    while ((mm = p8b.exec(raw)) !== null) { const to = resolveCounted(mm[3]); pushRel(mm[1], canonRole(mm[2]), to, trimEv(mm[0], mm[3], to)); }
+    while ((mm = p11.exec(raw)) !== null) { const to = resolveCounted(mm[3]); pushRel(mm[1], canonRole(mm[2]), to, trimEv(mm[0], mm[3], to)); }
+    while ((mm = p12.exec(raw)) !== null) { const to = resolveCounted(mm[3]); pushRel(mm[1], canonRole(mm[2]), to, trimEv(mm[0], mm[3], to)); }
+    while ((mm = p13.exec(raw)) !== null) { const to = resolveCounted(mm[3]); pushRel(mm[1], canonRole(mm[2]), to, trimEv(mm[0], mm[3], to)); }
+    while ((mm = p14.exec(raw)) !== null) { pushRel(mm[1], '哥哥', mm[2], mm[0]); pushRel(mm[2], '弟弟', mm[1], mm[0]); }
     for (const name of Array.from(refined.counts.keys())) {
       if (relNames.has(name) || aliasProtected.has(name)) continue;
       if (!inNameContext(name)) refined.counts.delete(name);
@@ -1904,7 +2732,7 @@ class RelationHelper extends obsidian.Plugin {
     // 「交谈」按共现次数累计：只出现一次的对话对不连边，否则整张图会变成毛线团。
     // 别称也要参与共现判断：原文写的是「宝玉」「凤姐」，主名「贾宝玉」「王熙凤」正文里很少出现；
     // 句子上限从 300 提到 6000，否则长篇只能看到开头的几句。
-    const aliasMap = this.buildAliasMap();
+    const aliasMap = aliasMapAll;
     const variantsOf = new Map();
     for (const name of top) variantsOf.set(name, [name]);
     for (const [alias, main] of aliasMap) {
@@ -1936,7 +2764,8 @@ class RelationHelper extends obsidian.Plugin {
     if (!rels.length && talkMin > 1) addTalk(1);
     // 按次数从多到少排：关系表和图都先用最密切的那几条。
     for (const r of rels) r.weight = weights.get(`${r.from}|${r.role}|${r.to}`) || 1;
-    rels.sort((a, b) => b.weight - a.weight);
+    // 明确关系排在「交谈」前面（同为交谈再按共现次数），免得一屏全是交谈把真关系压到下面。
+    rels.sort((a, b) => ((a.role === '交谈') ? 1 : 0) - ((b.role === '交谈') ? 1 : 0) || b.weight - a.weight);
     const people = Array.from(refined.counts.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count)
@@ -1953,17 +2782,63 @@ class RelationHelper extends obsidian.Plugin {
       .sort((a, b) => b.count - a.count)
       .slice(0, READER_MAX_PEOPLE);
     // 只保留名单内 20 人之间的关系：第 21 名之后的人物及其关系一律不计入。
-    const allowNames = new Set(mergedPeople.map((p) => p.name));
-    const mergedRels = [];
-    const mergedSeen = new Set();
-    for (const r of rels.concat(en.rels)) {
-      if (!allowNames.has(r.from) || !allowNames.has(r.to)) continue;
-      const key = `${r.from}|${r.role}|${r.to}`;
-      if (mergedSeen.has(key)) continue;
-      mergedSeen.add(key);
-      mergedRels.push(r);
+    let finalPeople = mergedPeople;
+    let finalRels = [];
+    {
+      const allowNames = new Set(mergedPeople.map((p) => p.name));
+      const mergedSeen = new Set();
+      for (const r of rels.concat(en.rels)) {
+        if (!allowNames.has(r.from) || !allowNames.has(r.to)) continue;
+        const key = `${r.from}|${r.role}|${r.to}`;
+        if (mergedSeen.has(key)) continue;
+        mergedSeen.add(key);
+        finalRels.push(r);
+      }
     }
-    return { people: mergedPeople, rels: mergedRels, reminders };
+    // 命中有资料包的书：名单换成资料包的主线 20 人，关系以资料包为准（初筛抽到的同对关系不重复保留）。
+    if (pack) {
+      const variantCount = (name) => {
+        let c = raw.split(name).length - 1;
+        for (const a of ((pack.aliases && pack.aliases[name]) || [])) {
+          let n = raw.split(a).length - 1;
+          if (name.includes(a)) n -= raw.split(name).length - 1;
+          if (n > 0) c += n;
+        }
+        return c;
+      };
+      finalPeople = pack.people
+        .map((name) => ({ name, count: Math.max(1, variantCount(name)) }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, READER_MAX_PEOPLE);
+      const roster = new Set(finalPeople.map((p) => p.name));
+      const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+      const packRels = (pack.relations || [])
+        .filter(([a, role, b]) => a !== b && roster.has(a) && roster.has(b) && role)
+        .map(([a, role, b]) => ({ from: a, role, to: b, weight: 1, evidence: '网络资料补充' }));
+      const packPairs = new Set(packRels.map((r) => pairKey(r.from, r.to)));
+      const seen = new Set();
+      finalRels = finalRels.filter((r) => roster.has(r.from) && roster.has(r.to) && !packPairs.has(pairKey(r.from, r.to)));
+      for (const r of finalRels) seen.add(`${r.from}|${r.role}|${r.to}`);
+      for (const r of packRels) {
+        const key = `${r.from}|${r.role}|${r.to}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        finalRels.push(r);
+      }
+    }
+    // 性别推断用「全部初筛关系」（含另一端不在 20 人名单里的）：例如「贾政的夫人王氏」能定下贾政为男，
+    // 即使王氏不进 20 人名单。
+    const genderRels = finalRels.slice();
+    for (const r of rawRels) {
+      genderRels.push({
+        from: refined.canonical.get(r.from) || r.from,
+        role: r.role,
+        to: refined.canonical.get(r.to) || r.to
+      });
+    }
+    const genders = inferPeopleGenderMap(finalPeople, genderRels, pack);
+    const packInfo = pack ? { id: pack.id, label: pack.label, source: pack.source } : null;
+    return { people: finalPeople, rels: finalRels, reminders, pack: packInfo, genders };
   }
 
   // 英文小说的基础初筛：首字母大写的人名 + 三类英文关系句式。
@@ -3293,13 +4168,54 @@ class AuthorView extends obsidian.ItemView {
   }
 }
 
+// 复制到剪贴板：优先 navigator.clipboard；Obsidian 桌面端受限时退回隐藏 textarea + execCommand。
+async function copyToClipboard(text) {
+  const s = String(text || '');
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(s);
+      return true;
+    }
+  } catch (e) { /* 继续走兜底 */ }
+  try {
+    if (typeof document === 'undefined' || !document.createElement || !document.body) return false;
+    const tmp = document.createElement('textarea');
+    tmp.value = s;
+    tmp.setAttribute('readonly', 'readonly');
+    tmp.style.position = 'fixed';
+    tmp.style.top = '-1000px';
+    tmp.style.opacity = '0';
+    document.body.appendChild(tmp);
+    tmp.focus();
+    tmp.select();
+    const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+    document.body.removeChild(tmp);
+    return !!ok;
+  } catch (e) { return false; }
+}
+
+const NO_PACK_HINT = '这本书没有内置资料包，已用通用规则初筛（自动认别称、按称呼与名字推性别）。原文用「他 / 她」写的关系规则抽不到，所以表里多是「交谈」——下面的「导入关系资料」已自动展开：点「复制 AI 提示词」→ 粘给任意 AI（建议开联网）→ 把它的回答整段粘回文本框，粘上就会自动解析合并；也可以直接粘百科文字。';
+// 初筛结果里明确关系太少（或占比太低）→ 自动展开导入面板并引导用 AI 提示词，而不是让读者面对一屏「交谈」。
+function readerNeedsImport(rels) {
+  const list = rels || [];
+  let real = 0;
+  for (const r of list) if (r && r.role && r.role !== '交谈') real++;
+  if (!list.length) return true;
+  // 短列表（本来就是手写的几条明确关系）只在明确关系不到一半时才提示；长篇按「少于 5 条或不到 1/4」。
+  if (list.length <= 6) return real * 2 < list.length;
+  return real < 5 || real * 4 < list.length;
+}
+const IMPORT_SAMPLE_TEXT = ['人物：', '陆明（男）', '陆月（女）', '陈敏（女）', '关系：', '陆明 父亲 陆月', '陈敏 夫妻 陆明', '陆明 哥哥 陆月'].join('\n');
+
 class ReaderView extends obsidian.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
     this.state = {
       book: '', text: '', people: [], rels: [], reminders: [],
-      groups: [], groupLinks: [], groupLinksOn: false
+      groups: [], groupLinks: [], groupLinksOn: false, packNote: '',
+      matrixLayout: 'auto', matrixFocus: null,
+      importOpen: false, importText: '', importPrompt: '', promptShow: false
     };
   }
   getViewType() { return READER_VIEW_TYPE; }
@@ -3329,11 +4245,22 @@ class ReaderView extends obsidian.ItemView {
     this.state.text = text;
     this.state.book = file.name.replace(/\.(md|txt|text|docx)$/i, '');
     const result = this.plugin.extractFromText(this.state.text);
-    this.state.people = result.people.map((p) => Object.assign({}, p, { keep: true }));
+    this.state.people = result.people.map((p) => Object.assign({}, p, { keep: true, gender: (result.genders && result.genders[p.name]) || '' }));
     this.state.rels = result.rels.map((r) => Object.assign({}, r, { keep: true }));
     this.state.reminders = result.reminders || [];
+    this.state.packNote = result.pack
+      ? `已套用《${result.pack.label}》人物关系资料包：主线 ${result.people.length} 人、${result.rels.length} 条关系（来源：${result.pack.source}）。初筛没抽到的关系已由资料包补上，仍可在下面修改或取消勾选。矩阵已按性别排好：竖轴女性、横轴男性。`
+      : NO_PACK_HINT;
     this.state.groups = [];
     this.state.groupLinks = [];
+    this.state.matrixLayout = 'auto';
+    this.state.matrixFocus = null;
+    const needImport = !result.pack && readerNeedsImport(result.rels);
+    this.state.importOpen = needImport;
+    this.state.importText = '';
+    // 自动展开时连提示词一起备好并显示出来：剪贴板被系统拦了也能直接全选复制。
+    this.state.importPrompt = needImport ? buildRelationImportPrompt(this.state.book, this.state.people) : '';
+    this.state.promptShow = needImport;
     await this.refresh();
   }
 
@@ -3371,22 +4298,34 @@ class ReaderView extends obsidian.ItemView {
     el.createEl('p', {
       text: `已载入：${this.state.book}（${this.state.text.length} 字）　初筛 ${this.state.people.length} 人 / ${this.state.rels.length} 条候选关系`
     });
+    if (this.state.packNote) el.createEl('p', { cls: 'reader-hint reader-pack-note', text: this.state.packNote });
 
     const bar = el.createEl('div', { cls: 'ca-row' });
     const clearAll = bar.createEl('button', { cls: 'ca-btn', text: '清除本次载入' });
     clearAll.addEventListener('click', async () => {
       this.state = {
       book: '', text: '', people: [], rels: [], reminders: [],
-      groups: [], groupLinks: [], groupLinksOn: false
+      groups: [], groupLinks: [], groupLinksOn: false, packNote: '',
+      matrixLayout: 'auto', matrixFocus: null,
+      importOpen: false, importText: '', importPrompt: '', promptShow: false
     };
       await this.refresh();
     });
     const reRun = bar.createEl('button', { cls: 'ca-btn', text: '重新初筛' });
     reRun.addEventListener('click', async () => {
       const result = this.plugin.extractFromText(this.state.text);
-      this.state.people = result.people.map((p) => Object.assign({}, p, { keep: true }));
+      this.state.people = result.people.map((p) => Object.assign({}, p, { keep: true, gender: (result.genders && result.genders[p.name]) || '' }));
       this.state.rels = result.rels.map((r) => Object.assign({}, r, { keep: true }));
       this.state.reminders = result.reminders || [];
+      this.state.packNote = result.pack
+        ? `已套用《${result.pack.label}》人物关系资料包：主线 ${result.people.length} 人、${result.rels.length} 条关系（来源：${result.pack.source}）。初筛没抽到的关系已由资料包补上，仍可在下面修改或取消勾选。矩阵已按性别排好：竖轴女性、横轴男性。`
+        : NO_PACK_HINT;
+      this.state.matrixLayout = 'auto';
+      this.state.matrixFocus = null;
+      const needImport = !result.pack && readerNeedsImport(result.rels);
+      this.state.importOpen = needImport;
+      this.state.importPrompt = needImport ? buildRelationImportPrompt(this.state.book, this.state.people) : '';
+      this.state.promptShow = needImport;
       await this.refresh();
     });
     const addP = bar.createEl('button', { cls: 'ca-btn', text: '添加人物' });
@@ -3395,7 +4334,7 @@ class ReaderView extends obsidian.ItemView {
         new obsidian.Notice(`最多 ${READER_MAX_PEOPLE} 个人物，其余不计入；可先删除或取消勾选再添加`);
         return;
       }
-      this.state.people.push({ name: '新人物', count: 1, keep: true });
+      this.state.people.push({ name: '新人物', count: 1, keep: true, gender: '' });
       redrawAll();
     });
     const addR = bar.createEl('button', { cls: 'ca-btn', text: '添加关系' });
@@ -3407,6 +4346,127 @@ class ReaderView extends obsidian.ItemView {
       });
       redrawAll();
     });
+    // 通用关系资料导入：不绑定某本小说，百科 / AI 整理的任意关系文字都能粘进来解析合并。
+    const impWrap = el.createEl('div', { cls: 'reader-import' });
+    const impToggle = impWrap.createEl('button', { cls: 'ca-btn reader-import-toggle', text: this.state.importOpen ? '收起「导入关系资料」' : '导入关系资料（任意小说通用）' });
+    impToggle.addEventListener('click', async () => {
+      this.state.importOpen = !this.state.importOpen;
+      await this.refresh();
+    });
+    if (this.state.importOpen) {
+      const panel = impWrap.createEl('div', { cls: 'reader-import-panel' });
+      panel.createEl('p', { cls: 'reader-hint reader-import-guide', text: '① 点「复制 AI 提示词」（提示词里已带上本书抽到的 20 个人名，AI 会沿用这些叫法）→ 粘给任意 AI（建议开联网）→ 把它的回答整段复制 → 粘到下面（粘上就自动解析合并，也可点「解析并合并」/「读剪贴板并合并」）。② 或直接粘贴百科、书评里的关系文字。支持一行一条「甲 称呼 乙」、人物清单「甲（男）」、小传、关系句子、JSON；带 **加粗**、列表、Markdown 表格的回答也认得。' });
+      const ta = panel.createEl('textarea', { cls: 'reader-import-text' });
+      ta.value = this.state.importText || '';
+      ta.addEventListener('input', () => { this.state.importText = ta.value; });
+      const irow = panel.createEl('div', { cls: 'ca-row reader-import-row' });
+      const btnParse = irow.createEl('button', { cls: 'ca-btn reader-import-parse', text: '解析并合并' });
+      // 解析并合并：按钮点击与「粘贴后自动解析」共用同一段逻辑。
+      const doImport = async (rawText, silent) => {
+        if (looksLikeImportPrompt(rawText)) {
+          new obsidian.Notice('这看起来是「AI 提示词」而不是 AI 的回答：请把提示词粘给 AI，再把它返回的关系文字粘到这里');
+          return false;
+        }
+        const parsed = parseRelationNotes(rawText);
+        if (!parsed.rels.length) {
+          if (!silent) new obsidian.Notice('没有识别到关系：请按「甲 称呼 乙」一行一条，或点「填入示例」看看格式');
+          return false;
+        }
+        let addedP = 0;
+        let addedR = 0;
+        let skipped = 0;
+        const people = this.state.people;
+        // AI 回答里常把「肖书记」写成全名或把「丁梅」写成「丁梅姐」：先对齐到已抽到的 20 人，
+        // 否则人数已满时 ensure 返回 null，整条关系会被静默丢掉（看起来就像「导入没生效」）。
+        const align = (name) => alignImportName(name, people) || norm(name);
+        const gmap = new Map();
+        for (const p of parsed.people) if (p.name) gmap.set(align(p.name), p.gender || '');
+        const ensure = (name) => {
+          const aligned = align(name);
+          let p = people.find((x) => norm(x.name) === aligned);
+          if (p) { if (!p.gender && gmap.get(aligned)) p.gender = gmap.get(aligned); return p; }
+          if (people.length >= READER_MAX_PEOPLE) return null;
+          p = { name: aligned, count: 1, keep: true, gender: gmap.get(aligned) || '' };
+          people.push(p);
+          addedP++;
+          return p;
+        };
+        const pairKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+        // 先处理单独列出的人物与性别标注（即使没有出现在任何一条关系里）。
+        for (const p of parsed.people) {
+          if (!p.name) continue;
+          const node = ensure(p.name);
+          if (node && p.gender && !node.gender) node.gender = p.gender;
+        }
+        for (const r of parsed.rels) {
+          const from = align(r.from);
+          const to = align(r.to);
+          if (!from || !to || from === to || !ensure(from) || !ensure(to)) { skipped++; continue; }
+          const pk = pairKey(from, to);
+          // 同一对人物原来的「交谈」初筛行让位给导入的明确关系。
+          for (let i = this.state.rels.length - 1; i >= 0; i--) {
+            const old = this.state.rels[i];
+            if (norm(old.role) === '交谈' && pairKey(norm(old.from), norm(old.to)) === pk) this.state.rels.splice(i, 1);
+          }
+          const dup = this.state.rels.some((x) => norm(x.from) === from && norm(x.role) === r.role && norm(x.to) === to);
+          if (dup) continue;
+          this.state.rels.push({ from, role: r.role, to, evidence: '导入资料', keep: true });
+          addedR++;
+        }
+        // 未定性别用导入关系再推一次（父子 / 夫妻 / 称呼词）。
+        const gAll = inferPeopleGenderMap(people, this.state.rels, null);
+        for (const p of people) if (!p.gender && gAll[p.name]) p.gender = gAll[p.name];
+        this.state.matrixLayout = 'auto';
+        this.state.matrixFocus = null;
+        this.state.importOpen = false;
+        this.state.importText = '';
+        new obsidian.Notice(`已导入 ${addedP} 个人物、${addedR} 条关系${skipped ? `；${skipped} 条因人物不在 20 人名单被跳过` : ''}`);
+        await this.refresh();
+        return true;
+      };
+      btnParse.addEventListener('click', async () => {
+        await doImport((ta && ta.value) || this.state.importText || '');
+      });
+      // 粘贴即解析：AI 的回答整段粘进来，只要认出 1 条关系就直接合并，不用再点按钮。
+      ta.addEventListener('paste', () => {
+        setTimeout(async () => {
+          const v = ta.value || '';
+          if (parseRelationNotes(v).rels.length) await doImport(v, true);
+        }, 40);
+      });
+      const btnSample = irow.createEl('button', { cls: 'ca-btn reader-import-sample', text: '填入示例' });
+      btnSample.addEventListener('click', () => {
+        this.state.importText = IMPORT_SAMPLE_TEXT;
+        ta.value = IMPORT_SAMPLE_TEXT;
+      });
+      const btnPrompt = irow.createEl('button', { cls: 'ca-btn reader-import-prompt-btn', text: '复制 AI 提示词' });
+      btnPrompt.addEventListener('click', async () => {
+        const prompt = buildRelationImportPrompt(this.state.book, this.state.people);
+        this.state.importPrompt = prompt;
+        this.state.promptShow = true;
+        const copied = await copyToClipboard(prompt);
+        new obsidian.Notice(copied ? '提示词已复制：粘给任意 AI（建议开启联网搜索），再把它的回答整段复制，回到这里点「读剪贴板并合并」或直接粘到上面的文本框' : '提示词已显示在下方，请手动复制');
+        await this.refresh();
+      });
+      const btnClip = irow.createEl('button', { cls: 'ca-btn reader-import-clip', text: '读剪贴板并合并' });
+      btnClip.addEventListener('click', async () => {
+        let text = '';
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText();
+        } catch (e) { text = ''; }
+        if (!text || !text.trim()) {
+          new obsidian.Notice('读不到剪贴板内容：请把 AI 的回答直接粘到上面的文本框（粘上会自动解析）');
+          return;
+        }
+        await doImport(text);
+      });
+      if (this.state.promptShow && this.state.importPrompt) {
+        panel.createEl('p', { cls: 'reader-hint reader-import-prompt-label', text: 'AI 提示词（已备好：点上面「复制 AI 提示词」，或点进下面的框全选复制）：' });
+        const pa = panel.createEl('textarea', { cls: 'reader-import-prompt' });
+        pa.value = this.state.importPrompt;
+        pa.readOnly = true;
+      }
+    }
     const save = bar.createEl('button', { cls: 'ca-btn', text: '生成关系图' });
     save.addEventListener('click', async () => {
       const seen = new Set();
@@ -3476,7 +4536,8 @@ class ReaderView extends obsidian.ItemView {
     const redrawLinked = () => { renderMatrix(); renderRels(); syncMaster(); };
     const redrawAll = () => { renderPeople(); renderMatrix(); renderRels(); renderGroups(); };
 
-    // 关系矩阵（人物 × 人物）：行与列都是勾选保留的人物，交叉点直接写两人的关系词。
+    // 关系矩阵（人物 × 人物）：默认「男女交叉」——竖轴女性（行）、横轴男性（列）；
+    // 也可切回「完整方阵」把勾选的人两两列出。交叉点直接写两人的关系词。
     renderMatrix = () => {
       matrixHost.empty();
       const keptPeople = this.state.people.filter((p) => p.keep && norm(p.name));
@@ -3486,45 +4547,52 @@ class ReaderView extends obsidian.ItemView {
       const nameSet = new Set(names);
       const rels = keptRels.filter((r) => nameSet.has(norm(r.from)) && nameSet.has(norm(r.to)));
       if (!rels.length) return;
+      const model = buildReaderMatrixModel(keptPeople, rels, this.state.matrixLayout);
+      const mode = model.mode;
+      const rows = model.rows;
+      const cols = model.cols;
+      const cells = model.cells;
       matrixHost.createEl('h3', { text: '人物 × 人物矩阵' });
       matrixHost.createEl('p', {
         cls: 'reader-hint',
-        text: '行与列都是勾选保留的人物（按出现次数排），交叉点直接写两人的关系词：双向称呼会合成类别词（丈夫 / 妻子 → 夫妻，父亲 / 儿子 → 父子，姐姐 / 弟弟 → 姐弟，表哥 / 表妹 → 表亲），归不了的保留原词并用「、」分隔；空白表示还没抽到关系，「—」是本人。格子底色按亲疏分 5 级：颜色越深越亲，一格多种关系时取最亲的一级。点击任一有关系的格子，会高亮所有同一关系词的格子与涉及人物，再点一次取消；初筛的「交谈」可在「关系」表里改成实际关系。'
+        text: '交叉点直接写两人的关系词：双向称呼会合成类别词（丈夫 / 妻子 → 夫妻，父亲 / 儿子 → 父子，姐姐 / 弟弟 → 姐弟，领导 / 下属 → 上下级，表哥 / 表妹 → 表亲），归不了的保留原词并用「、」分隔；空白表示还没有关系。格子底色按亲疏分 5 级：颜色越深越亲，一格多种关系时取最亲的一级。点击任一有关系的格子，会高亮所有同一关系词的格子与涉及人物，再点一次取消。'
       });
-      // 一对人物之间的关系：行→列、列→行 分开收集，展示时合并去重。
-      const between = (a, b) => {
-        const fwd = [];
-        const bwd = [];
-        for (const r of rels) {
-          const from = norm(r.from);
-          const to = norm(r.to);
-          const role = norm(r.role);
-          if (!role) continue;
-          if (from === a && to === b) { if (!fwd.includes(role)) fwd.push(role); }
-          else if (from === b && to === a) { if (!bwd.includes(role)) bwd.push(role); }
-        }
-        const merged = fwd.concat(bwd.filter((x) => !fwd.includes(x)));
-        return { fwd, bwd, merged };
+      // 排版切换：男女交叉（女竖 × 男横） / 完整方阵。
+      const modeBar = matrixHost.createEl('div', { cls: 'reader-xm-modes' });
+      modeBar.createEl('span', { cls: 'reader-xm-modes-title', text: '排版' });
+      const mkModeBtn = (key, label, title) => {
+        const btn = modeBar.createEl('button', {
+          cls: 'reader-xm-mode' + (mode === key ? ' is-active' : ''),
+          text: label
+        });
+        btn.title = title;
+        btn.addEventListener('click', () => {
+          if (this.state.matrixLayout !== key) {
+            this.state.matrixLayout = key;
+            renderMatrix();
+          }
+        });
       };
-      // 先把所有交叉格算好，高亮同一种关系词时不用反复重算。
-      const cells = keptPeople.map((p) => keptPeople.map((q) => {
-        if (p === q) return null;
-        const pair = between(p.name, q.name);
-        if (!pair.merged.length) return null;
-        const term = pairTermOf(pair.merged);
-        return { pair, term, level: intimacyLevelOf(term, pair.merged) };
-      }));
+      mkModeBtn('cross', '男女交叉（女竖 × 男横）', '竖轴排女性（行）、横轴排男性（列），格子里只写男女之间的关系；同性关系（父子、兄弟、姐妹、盟友等）汇总在表下方');
+      mkModeBtn('full', '完整方阵', '行与列都是勾选保留的全部人物，两两交叉（含同性关系，每对会出现两次）；不依赖性别');
+      modeBar.createEl('span', {
+        cls: 'reader-xm-modes-hint',
+        text: mode === 'cross'
+          ? `竖轴女性 ${rows.length} 人 × 横轴男性 ${cols.length} 人`
+          : `${rows.length} 人方阵`
+      });
+
       let focus = this.state.matrixFocus && this.state.matrixFocus.term ? this.state.matrixFocus : null;
       const hitNames = new Set();
       let hitCount = 0;
       if (focus) {
-        for (let i = 0; i < keptPeople.length; i++) {
-          for (let j = 0; j < keptPeople.length; j++) {
+        for (let i = 0; i < rows.length; i++) {
+          for (let j = 0; j < cols.length; j++) {
             const c = cells[i][j];
             if (c && c.term === focus.term) {
               hitCount++;
-              hitNames.add(norm(keptPeople[i].name));
-              hitNames.add(norm(keptPeople[j].name));
+              hitNames.add(norm(rows[i].name));
+              hitNames.add(norm(cols[j].name));
             }
           }
         }
@@ -3540,28 +4608,39 @@ class ReaderView extends obsidian.ItemView {
         const clearBtn = bar.createEl('button', { cls: 'reader-xm-clear', text: '取消高亮' });
         clearBtn.addEventListener('click', () => { this.state.matrixFocus = null; renderMatrix(); });
       }
+      if (model.fallback) {
+        matrixHost.createEl('p', {
+          cls: 'reader-hint',
+          text: '当前勾选的人物里缺少男性或女性，没法排男女交叉表，已暂时按完整方阵显示；在「人物」表里把性别选成 男 / 女 后会自动排成交叉表。'
+        });
+      }
       const wrap = matrixHost.createEl('div', { cls: 'reader-xmatrix-wrap' });
-      const mt = wrap.createEl('table', { cls: 'reader-xmatrix' + (focus ? ' has-focus' : '') });
+      const mt = wrap.createEl('table', { cls: 'reader-xmatrix' + (focus ? ' has-focus' : '') + (mode === 'cross' ? ' is-cross' : '') });
       const mh = mt.createEl('thead').createEl('tr');
-      mh.createEl('th', { cls: 'reader-xm-corner', text: '人物 ╲ 人物' });
-      for (const q of keptPeople) {
+      mh.createEl('th', { cls: 'reader-xm-corner', text: mode === 'cross' ? '女（竖）╲男（横）' : '人物 ╲ 人物' });
+      for (const q of cols) {
         let hcls = 'reader-xm-col';
         if (focus && hitNames.has(norm(q.name))) hcls += ' xm-hit';
         if (focus && focus.col === norm(q.name)) hcls += ' xm-origin';
-        const th = mh.createEl('th', { cls: hcls, text: q.name });
-        th.title = q.name + (q.count != null ? '（出现 ' + q.count + ' 次）' : '');
+        const th = mh.createEl('th', { cls: hcls });
+        if (mode === 'cross') th.createEl('span', { cls: 'reader-xm-sex sex-m', text: '♂' });
+        th.createEl('span', { text: q.name });
+        th.title = q.name + (q.count != null ? '（出现 ' + q.count + ' 次）' : '') + (mode === 'cross' ? '　男性（横轴 · 列）' : '');
       }
       const mb = mt.createEl('tbody');
-      for (let i = 0; i < keptPeople.length; i++) {
-        const p = keptPeople[i];
+      for (let i = 0; i < rows.length; i++) {
+        const p = rows[i];
         const tr = mb.createEl('tr');
         let rcls = 'reader-xm-row';
         if (focus && hitNames.has(norm(p.name))) rcls += ' xm-hit';
         if (focus && focus.row === norm(p.name)) rcls += ' xm-origin';
-        tr.createEl('th', { cls: rcls, text: p.name + (p.count != null ? '（' + p.count + '）' : '') });
-        for (let j = 0; j < keptPeople.length; j++) {
-          const q = keptPeople[j];
-          if (q === p) {
+        const rth = tr.createEl('th', { cls: rcls });
+        if (mode === 'cross') rth.createEl('span', { cls: 'reader-xm-sex sex-f', text: '♀' });
+        rth.createEl('span', { text: p.name + (p.count != null ? '（' + p.count + '）' : '') });
+        rth.title = p.name + (p.count != null ? '（出现 ' + p.count + ' 次）' : '') + (mode === 'cross' ? '　女性（竖轴 · 行）' : '');
+        for (let j = 0; j < cols.length; j++) {
+          const q = cols[j];
+          if (mode === 'full' && q === p) {
             tr.createEl('td', { cls: 'reader-xm-self', text: '—' });
             continue;
           }
@@ -3595,11 +4674,35 @@ class ReaderView extends obsidian.ItemView {
         item.createEl('i', { cls: 'reader-xm-swatch lv' + lv });
         item.createEl('span', { text: INTIMACY_HINTS[lv] });
       }
-      const has = rels.length;
-      matrixHost.createEl('p', {
-        cls: 'reader-hint',
-        text: '共 ' + has + ' 条启用关系，填在 ' + names.length + ' × ' + names.length + ' 的交叉表里；同一对人物的多条关系（如既是「夫妻」又「交谈」）会并在一格。点击格子可单独高亮一种关系，方便看「某人的儿子 / 女儿 / 父母」这类同一关系涉及哪些人。'
-      });
+      if (mode === 'cross') {
+        // 同性 / 未定性别的关系不进交叉表，单独汇总，免得「父子」「兄弟」「盟友」这类关系被藏掉。
+        if (model.rest.length) {
+          const other = matrixHost.createEl('div', { cls: 'reader-xm-other' });
+          other.createEl('div', { cls: 'reader-xm-other-title', text: '同性 / 未分组关系（不进上面的交叉表，共 ' + model.restPairs + ' 对）' });
+          const ul = other.createEl('ul', { cls: 'reader-xm-other-list' });
+          for (const item of model.rest) {
+            const li = ul.createEl('li');
+            const chip = li.createEl('span', { cls: 'reader-xm-other-term lv' + item.level, text: item.term + ' ×' + item.pairs.length });
+            chip.title = INTIMACY_HINTS[item.level] + '；共 ' + item.pairs.length + ' 对';
+            li.createEl('span', { cls: 'reader-xm-other-pairs', text: item.pairs.map((pr) => pr[0] + '—' + pr[1]).join('、') });
+          }
+        }
+        const unknownNote = model.unknown.length
+          ? '还有 ' + model.unknown.length + ' 人未标性别（' + model.unknown.map((p) => p.name).join('、') + '），在「人物」表的「性别」列选 男 / 女 即可排进交叉表；他们目前的关系列在下方汇总里。'
+          : '';
+        matrixHost.createEl('p', {
+          cls: 'reader-hint',
+          text: '共 ' + rels.length + ' 条启用关系；交叉表 ' + rows.length + '（女）× ' + cols.length + '（男）= ' + (rows.length * cols.length) + ' 格，其中 ' + model.filled + ' 格有直接关系（一格可含多种关系）。男女之间的关系都写在上表；同性与未定性别的关系见下方汇总。' + unknownNote
+        });
+      } else {
+        const genderNote = model.unknown.length
+          ? '还有 ' + model.unknown.length + ' 人未标性别（' + model.unknown.map((p) => p.name).join('、') + '）；在「人物」表的「性别」列选 男 / 女，男女都有时会自动排成「男女交叉」表（竖轴女性 × 横轴男性）。'
+          : '';
+        matrixHost.createEl('p', {
+          cls: 'reader-hint',
+          text: '共 ' + rels.length + ' 条启用关系，填在 ' + names.length + ' × ' + names.length + ' 的交叉表里；同一对人物的多条关系（如既是「夫妻」又「交谈」）会并在一格。点击格子可单独高亮一种关系，方便看「某人的儿子 / 女儿 / 父母」这类同一关系涉及哪些人。' + genderNote
+        });
+      }
     };
     // 「人物」选择键：整组勾选，不用来回点 30 行复选框。
     renderPeople = () => {
@@ -3641,7 +4744,7 @@ class ReaderView extends obsidian.ItemView {
 
       const pt = peopleHost.createEl('table');
       const ph = pt.createEl('thead').createEl('tr');
-      for (const h of ['序', '保留', '姓名', '身份', '职业', '出生年', '出现次数', '操作']) ph.createEl('th', { text: h });
+      for (const h of ['序', '保留', '姓名', '性别', '身份', '职业', '出生年', '出现次数', '操作']) ph.createEl('th', { text: h });
       const pb = pt.createEl('tbody');
       this.state.people.forEach((p, i) => {
         const tr = pb.createEl('tr');
@@ -3670,6 +4773,14 @@ class ReaderView extends obsidian.ItemView {
             redrawLinked();
           }
         });
+        const gsel = tr.createEl('td').createEl('select', { cls: 'dropdown reader-gender-sel' });
+        for (const opt of [['', '未定'], ['男', '男'], ['女', '女']]) {
+          const o = gsel.createEl('option', { text: opt[1] });
+          o.value = opt[0];
+        }
+        gsel.value = readerGenderOf(p);
+        gsel.title = '性别：男性排矩阵横轴（列），女性排竖轴（行）。资料包人物已按原著标好；其他书从称呼与名字用字推断，推断错了或标「未定」的在这里改。';
+        gsel.addEventListener('change', () => { p.gender = gsel.value; renderMatrix(); });
         const mkField = (key, placeholder, type) => {
           const cell = tr.createEl('td');
           const input = cell.createEl('input', { type: type || 'text', cls: 'reader-input reader-input-sm' });
@@ -3697,13 +4808,45 @@ class ReaderView extends obsidian.ItemView {
       relsHost.createEl('h3', { text: '关系（勾选保留，可改称呼与两端人物）' });
       relsHost.createEl('p', {
         cls: 'reader-hint',
-        text: '下拉只列已勾选的人物。取消勾选人物会停用相关关系，重新勾选会恢复；你手动取消过的关系不会被自动恢复。'
+        text: '下拉只列已勾选的人物。取消勾选人物会停用相关关系，重新勾选会恢复；你手动取消过的关系不会被自动恢复。初筛只抓「人名紧挨着称谓」的明说句式（A是B的X、A的X是B、A的X叫B、A和B是夫妻等），用「她/我/他」写的句子抓不到：漏掉的关系用下面「新增一条关系」工具条的「新增关系」按钮手补，抽错的直接改称呼或两端。'
+      });
+      const names = keptNames();
+      const addBar = relsHost.createEl('div', { cls: 'ca-row reader-rel-add' });
+      addBar.createEl('span', { cls: 'reader-select-label', text: '新增一条关系（选两端、填称呼）' });
+      const mkNameSel = (title) => {
+        const sel = addBar.createEl('select', { cls: 'dropdown' });
+        sel.title = title;
+        for (const n of names) {
+          const opt = sel.createEl('option', { text: n });
+          opt.value = n;
+        }
+        return sel;
+      };
+      const addFrom = mkNameSel('「从」这一端：谁在称呼对方');
+      const addArrow = addBar.createEl('span', { cls: 'reader-rel-arrow', text: '对' });
+      const addTo = mkNameSel('「到」这一端：被称呼的人');
+      if (names.length > 1) addTo.value = names[1];
+      const addRole = addBar.createEl('input', { type: 'text', cls: 'reader-input reader-input-sm reader-rel-role' });
+      addRole.placeholder = '称呼，如 丈夫 / 妻子 / 领导 / 下属 / 父亲';
+      addRole.title = '从的人怎么称呼到的人。例如 白洁 对 龙彪 填「丈夫」，龙彪 对 白洁 填「妻子」，矩阵里合成「夫妻」';
+      const addBtn = addBar.createEl('button', { cls: 'ca-btn', text: '新增关系' });
+      addBtn.addEventListener('click', () => {
+        const from = addFrom.value;
+        const to = addTo.value;
+        const role = addRole.value.trim();
+        if (!from || !to || !role) { new obsidian.Notice('请先选好两端人物，并填写称呼'); return; }
+        if (from === to) { new obsidian.Notice('两端不能是同一个人'); return; }
+        const dup = this.state.rels.some((r) => r.from === from && r.to === to && String(r.role).trim() === role);
+        if (dup) { new obsidian.Notice('已有「' + from + ' → ' + role + ' → ' + to + '」，不用重复添加'); return; }
+        this.state.rels.push({ from, to, role, weight: 1, keep: true, evidence: '手动添加' });
+        this.state.matrixFocus = null;
+        redrawAll();
+        new obsidian.Notice('已添加：' + from + ' → ' + role + ' → ' + to);
       });
       const rt = relsHost.createEl('table');
       const rh = rt.createEl('thead').createEl('tr');
       for (const h of ['保留', '从', '称呼', '到', '次数', '依据', '操作']) rh.createEl('th', { text: h });
       const rb = rt.createEl('tbody');
-      const names = keptNames();
       this.state.rels.forEach((r, i) => {
         const tr = rb.createEl('tr');
         if (!r.keep) tr.addClass('reader-row-muted');

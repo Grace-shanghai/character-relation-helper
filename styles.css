@@ -469,3 +469,197 @@
   padding: 2px 10px;
   cursor: pointer;
 }
+
+/* 1.7.1 关系表「新增一条关系」工具条：与矩阵焦点条同一套视觉语言 */
+.character-reader-view .reader-rel-add {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 4px 0 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border-left: 3px solid var(--interactive-accent);
+  background: var(--background-secondary);
+  font-size: 12px;
+  color: var(--text-normal);
+}
+
+.character-reader-view .reader-rel-add select.dropdown,
+.character-reader-view .reader-rel-add input.reader-rel-role {
+  flex: 0 1 auto;
+  max-width: 160px;
+  font-size: 12px;
+}
+
+.character-reader-view .reader-rel-add .reader-rel-arrow {
+  color: var(--text-muted);
+}
+
+/* 1.8.0 资料包提示条：告诉读者哪些关系来自资料补充 */
+.character-reader-view .reader-pack-note {
+  margin: 2px 0 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border-left: 3px solid var(--interactive-accent);
+  background: var(--background-secondary);
+  font-size: 12px;
+  color: var(--text-normal);
+}
+
+/* 1.9.0 读者矩阵：男女交叉排版（竖轴女性 × 横轴男性）与同性关系汇总 */
+.character-reader-view .reader-xm-modes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.character-reader-view .reader-xm-modes-title {
+  color: var(--text-normal);
+  font-weight: 600;
+}
+
+.character-reader-view .reader-xm-mode {
+  font-size: 12px;
+  padding: 2px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-muted);
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.character-reader-view .reader-xm-mode:hover {
+  color: var(--text-normal);
+  border-color: var(--interactive-accent);
+}
+
+.character-reader-view .reader-xm-mode.is-active {
+  background: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.character-reader-view .reader-xm-modes-hint {
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+
+.character-reader-view .reader-xm-sex {
+  display: inline-block;
+  margin-right: 4px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.character-reader-view .reader-xm-sex.sex-f { color: #c2497a; }
+.character-reader-view .reader-xm-sex.sex-m { color: #2f6fb5; }
+.theme-dark .character-reader-view .reader-xm-sex.sex-f { color: #f08bb0; }
+.theme-dark .character-reader-view .reader-xm-sex.sex-m { color: #7fb4ec; }
+
+.character-reader-view .reader-xm-other {
+  margin: 4px 0 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--background-secondary);
+}
+
+.character-reader-view .reader-xm-other-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-normal);
+  margin-bottom: 6px;
+}
+
+.character-reader-view .reader-xm-other-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.character-reader-view .reader-xm-other-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.character-reader-view .reader-xm-other-term {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.character-reader-view .reader-xm-other-term.lv5 { background: var(--xm-l5-bg); color: var(--xm-l5-fg); }
+.character-reader-view .reader-xm-other-term.lv4 { background: var(--xm-l4-bg); color: var(--xm-l4-fg); }
+.character-reader-view .reader-xm-other-term.lv3 { background: var(--xm-l3-bg); color: var(--xm-l3-fg); }
+.character-reader-view .reader-xm-other-term.lv2 { background: var(--xm-l2-bg); color: var(--xm-l2-fg); }
+.character-reader-view .reader-xm-other-term.lv1 { background: var(--xm-l1-bg); color: var(--xm-l1-fg); }
+
+.character-reader-view .reader-xm-other-pairs {
+  color: var(--text-normal);
+  word-break: break-word;
+}
+
+.character-reader-view .reader-gender-sel {
+  min-width: 54px;
+  font-size: 12px;
+}
+
+/* 1.10.0 通用关系资料导入 */
+.character-reader-view .reader-import {
+  margin: 6px 0 10px;
+}
+
+.character-reader-view .reader-import-panel {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--interactive-accent);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: var(--background-secondary);
+}
+
+.character-reader-view .reader-import-guide {
+  margin: 0 0 6px;
+  color: var(--text-normal);
+  line-height: 1.7;
+}
+
+.character-reader-view .reader-import-prompt-label {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.character-reader-view .reader-import-text,
+.character-reader-view .reader-import-prompt {
+  width: 100%;
+  min-height: 120px;
+  box-sizing: border-box;
+  margin: 6px 0;
+  font-size: 12px;
+  line-height: 1.6;
+  font-family: var(--font-monospace);
+  resize: vertical;
+}
+
+.character-reader-view .reader-import-prompt {
+  min-height: 150px;
+  color: var(--text-muted);
+}
+
+.character-reader-view .reader-import-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
